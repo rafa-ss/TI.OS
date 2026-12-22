@@ -54,13 +54,13 @@ const safeTicket = (ticket) => {
   return value;
 };
 function getStaffVisibilityFilter(user) {
-  if (user?.role === 'admin') return { archivedAt: null };
+  if (['admin', 'superadmin'].includes(user?.role)) return { archivedAt: null };
   return { $and: [{ archivedAt: null }, { $or: [{ assignedTo: null }, { assignedTo: user._id }] }] };
 }
 
 function ensureStaffTicketAccess(ticket, user) {
-  if (ticket.archivedAt && user?.role !== 'admin') throw new AppError('Chamado movido para excluídos.', 404);
-  if (!user || user.role === 'admin' || !ticket.assignedTo) return;
+  if (ticket.archivedAt && !['admin', 'superadmin'].includes(user?.role)) throw new AppError('Chamado movido para excluídos.', 404);
+  if (!user || ['admin', 'superadmin'].includes(user.role) || !ticket.assignedTo) return;
   const assignedId = ticket.assignedTo?._id?.toString() || ticket.assignedTo.toString();
   if (assignedId !== user._id.toString()) throw new AppError('Este chamado está sendo atendido por outro técnico.', 404);
 }

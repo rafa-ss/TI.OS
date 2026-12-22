@@ -141,7 +141,7 @@ export function AppSettingsProvider({ children }) {
   useEffect(() => {
     if (!settingsLoaded || authLoading) return;
     let effective = globalSettings;
-    if (user && user.role !== 'admin') {
+    if (user && !['admin', 'superadmin'].includes(user.role)) {
       const personal = readPersonalAppearance(user);
       if (personal) {
         const validColors = (base, candidate) => Object.fromEntries(Object.entries(candidate || {}).filter(([key, value]) =>

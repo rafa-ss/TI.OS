@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const asyncHandler = require('../utils/asyncHandler');
+const permissionService = require('../services/permissions.service');
 const ServiceOrder = require('../models/ServiceOrder');
 const School = require('../models/School');
 const Equipment = require('../models/Equipment');
@@ -237,10 +238,11 @@ exports.create = asyncHandler(async (req, res) => {
   Object.assign(body, labFields);
 
   // ===== Campos especiais de MIGRAÇÃO — só admin pode passar =====
-  const isMigration = req.user.role === 'admin' &&
-    (body.number || body.openedAt || body.closedAt || (body.status && body.status !== 'aberta'));
+  const canManageOrders = await permissionService.can(req.user, 'orders', 'manage');
+  const hasMigrationFields = body.number || body.openedAt || body.closedAt || (body.status && body.status !== 'aberta');
+  const isMigration = canManageOrders && hasMigrationFields;
 
-  if (req.user.role !== 'admin') {
+  if (!canManageOrders) {
     delete body.number;
     delete body.openedAt;
     delete body.closedAt;
@@ -270,7 +272,7 @@ exports.create = asyncHandler(async (req, res) => {
   // Efeitos no laboratório (marca estações em manutenção + histórico)
   await labOrderService.onOrderOpened(os, req.user);
 
-  await notificationService.notifyRoles(['admin', 'tecnico'], {
+  await notificationService.notifyRoles(['admin', 'superadmin', 'tecnico'], {
     title: `Nova O.S. aberta ${os.number}`,
     message: `${os.requesterName} — ${os.problemReported.substring(0, 100)}`,
     type: 'info',
@@ -291,7 +293,7 @@ exports.update = asyncHandler(async (req, res) => {
     .populate('technician', 'name role');
   if (!os) throw new AppError('O.S. não encontrada', 404);
 
-  const isAdmin = req.user.role === 'admin';
+  const isAdmin = await permissionService.can(req.user, 'orders', 'manage');
   // Se já iniciou: só quem iniciou (technician) edita
   // Se ainda está aberta: o criador pode ajustar antes de iniciar
   let canEdit = isAdmin;
@@ -324,8 +326,9 @@ exports.update = asyncHandler(async (req, res) => {
     Object.assign(body, labFields);
   }
 
-  // ===== Campos de migração — só admin pode alterar =====
-  if (req.user.role !== 'admin') {
+  // Campos de migração exigem permissão configurável de administração de O.S.
+  const canManageOrders = await permissionService.can(req.user, 'orders', 'manage');
+  if (!canManageOrders) {
     delete body.number;
     delete body.openedAt;
     delete body.closedAt;
@@ -370,10 +373,6 @@ exports.update = asyncHandler(async (req, res) => {
  * Quem clicar vira o "starter" (responsável pelo atendimento).
  */
 exports.start = asyncHandler(async (req, res) => {
-  if (!['admin', 'tecnico'].includes(req.user.role)) {
-    throw new AppError('Apenas técnicos ou administradores podem iniciar uma O.S.', 403);
-  }
-
   const os = await ServiceOrder.findById(req.params.id);
   if (!os) throw new AppError('O.S. não encontrada', 404);
   if (os.status !== 'aberta') {
@@ -389,7 +388,7 @@ exports.start = asyncHandler(async (req, res) => {
   });
   await os.save();
 
-  await notificationService.notifyRoles(['admin'], {
+  await notificationService.notifyRoles(['admin', 'superadmin'], {
     title: `O.S. ${os.number} em atendimento`,
     message: `Iniciada por ${req.user.name}`,
     type: 'info',
@@ -414,7 +413,7 @@ exports.changeStatus = asyncHandler(async (req, res) => {
   if (!os) throw new AppError('O.S. não encontrada', 404);
 
   const { status, note, diagnosis } = req.body;
-  const isAdmin = req.user.role === 'admin';
+  const isAdmin = await permissionService.can(req.user, 'orders', 'manage');
   const isOwnerTech = isStarter(os, req.user);
   const isAttendantDelivery =
     req.user.role === 'atendente' &&
@@ -490,7 +489,7 @@ exports.changeStatus = asyncHandler(async (req, res) => {
     });
   }
 
-  await notificationService.notifyRoles(['admin'], {
+  await notificationService.notifyRoles(['admin', 'superadmin'], {
     title: `Status alterado em ${os.number}`,
     message: `Novo status: ${status}`,
     type: 'info',
@@ -571,7 +570,7 @@ exports.remove = asyncHandler(async (req, res) => {
   const os = await ServiceOrder.findById(req.params.id);
   if (!os) throw new AppError('O.S. não encontrada', 404);
 
-  const isAdmin = req.user.role === 'admin';
+  const isAdmin = await permissionService.can(req.user, 'orders', 'manage');
   // Autor pode excluir SOMENTE enquanto a O.S. ainda está aberta (sem técnico)
   const isAuthorAndStillOpen = isCreator(os, req.user) && os.status === 'aberta';
 

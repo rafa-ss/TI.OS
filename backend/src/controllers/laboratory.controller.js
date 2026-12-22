@@ -1,4 +1,5 @@
 const asyncHandler = require('../utils/asyncHandler');
+const permissionService = require('../services/permissions.service');
 const Laboratory = require('../models/Laboratory');
 const School = require('../models/School');
 const StockItem = require('../models/StockItem');
@@ -171,11 +172,8 @@ exports.update = asyncHandler(async (req, res) => {
   // Edição de equipamentos e/ou kits (apenas ADMIN pode incluir/excluir/alterar)
   const editingInventory = Array.isArray(equipments) || Array.isArray(kits);
   if (editingInventory) {
-    if (req.user.role !== 'admin') {
-      throw new AppError(
-        'Apenas administradores podem alterar a lista de equipamentos do laboratório',
-        403
-      );
+    if (!(await permissionService.can(req.user, 'laboratories', 'inventory'))) {
+      throw new AppError('Seu perfil não pode alterar o inventário do laboratório.', 403);
     }
     if (lab.returnedToStock) {
       throw new AppError('Laboratório já desativado — não é possível alterar equipamentos', 400);
@@ -376,9 +374,6 @@ exports.getStation = asyncHandler(async (req, res) => {
  * A estação é identificada só pelo número (PCnn).
  */
 exports.updateStation = asyncHandler(async (req, res) => {
-  if (!['admin', 'tecnico'].includes(req.user.role)) {
-    throw new AppError('Apenas técnicos ou administradores podem editar estações', 403);
-  }
   const lab = await Laboratory.findById(req.params.id);
   if (!lab) throw new AppError('Laboratório não encontrado', 404);
 
@@ -412,10 +407,6 @@ exports.updateStation = asyncHandler(async (req, res) => {
 });
 
 exports.inspect = asyncHandler(async (req, res) => {
-  if (!['admin', 'tecnico'].includes(req.user.role)) {
-    throw new AppError('Apenas técnicos ou administradores podem registrar manutenção/vistoria', 403);
-  }
-
   const lab = await Laboratory.findById(req.params.id);
   if (!lab) throw new AppError('Laboratório não encontrado', 404);
 

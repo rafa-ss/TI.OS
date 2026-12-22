@@ -45,7 +45,7 @@ export default function OrderDetail() {
   const [editing, setEditing] = useState(false);
   const [finalizing, setFinalizing] = useState(false);
   const [previewAttachment, setPreviewAttachment] = useState(null);
-  const { user, hasRole } = useAuth();
+  const { user, hasRole, hasPermission } = useAuth();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -62,9 +62,9 @@ export default function OrderDetail() {
   }, [previewAttachment]);
 
   // ---------- regras de permissão (espelham o backend) ----------
-  const isAdmin = hasRole('admin');
+  const isAdmin = hasPermission('orders', 'manage');
   const isAttendant = hasRole('atendente');
-  const isTechOrAdmin = hasRole('admin', 'tecnico');
+  const canStartOrders = hasPermission('orders', 'start');
   const isCreator = order && order.createdBy?._id === user?._id;
   const isStarter = order && order.technician?._id === user?._id;
   const isFinalized = order && ['finalizada', 'entregue'].includes(order.status);
@@ -72,26 +72,26 @@ export default function OrderDetail() {
   // Editar:
   //  - se ainda está aberta (sem técnico): o criador OU admin
   //  - se já iniciou: só quem iniciou OU admin
-  const canEdit = order && (
+  const canEdit = order && hasPermission('orders', 'update') && (
     isAdmin ||
     (!order.technician && isCreator) ||
     (order.technician && isStarter)
   );
 
   // Iniciar: só técnico/admin, e a O.S. precisa estar aberta
-  const canStart = order?.status === 'aberta' && isTechOrAdmin;
+  const canStart = order?.status === 'aberta' && canStartOrders;
 
   // Mudar status / finalizar: só quem iniciou OU admin
-  const canChangeStatus = order && order.status !== 'aberta' && (isAdmin || isStarter);
+  const canChangeStatus = order && hasPermission('orders', 'update') && order.status !== 'aberta' && (isAdmin || isStarter);
 
   // Atendente pode somente registrar a entrega quando a O.S. já foi finalizada
-  const canRegisterDelivery = order?.status === 'finalizada' && isAttendant;
+  const canRegisterDelivery = order?.status === 'finalizada' && isAttendant && hasPermission('orders', 'update');
 
   // Imprimir/baixar PDF: qualquer usuário, só quando finalizada
   const canPrint = isFinalized;
 
   // Excluir: admin sempre; autor apenas se ainda estiver aberta (sem técnico)
-  const canDelete = order && (isAdmin || (isCreator && order.status === 'aberta'));
+  const canDelete = order && hasPermission('orders', 'delete') && (isAdmin || (isCreator && order.status === 'aberta'));
 
   // ---------- ações ----------
   async function removeOrder() {
@@ -376,7 +376,7 @@ export default function OrderDetail() {
         <div className="card p-4 border-l-4 border-l-sky-500 bg-sky-50 dark:bg-sky-900/20">
           <p className="text-sm text-sky-800 dark:text-sky-200">
             ⏳ Esta O.S. está <b>aguardando atendimento</b>.
-            {isTechOrAdmin
+            {canStartOrders
               ? ' Clique em "Iniciar atendimento" para assumir.'
               : ' Aguarde um técnico ou administrador iniciar.'}
           </p>

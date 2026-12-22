@@ -191,7 +191,7 @@ export default function Login() {
             Lembrar meu e-mail neste computador
           </label>
 
-          <button type="submit" disabled={loading} className="btn-primary w-full mt-2">
+          <button type="submit" disabled={loading} className="btn w-full mt-2 bg-blue-700 text-white shadow-sm hover:bg-blue-800 focus-visible:ring-4 focus-visible:ring-blue-500/30">
             {loading ? <Loader2 className="animate-spin" size={18} /> : 'Entrar'}
           </button>
         </div>

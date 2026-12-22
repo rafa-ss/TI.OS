@@ -1,7 +1,8 @@
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 
-const ROLES = ['admin', 'tecnico', 'atendente'];
+const ROLES = ['superadmin', 'admin', 'tecnico', 'atendente'];
+const SUPER_ADMIN_EMAIL = 'rafasantos.tec@gmail.com';
 
 const userSchema = new mongoose.Schema(
   {
@@ -28,9 +29,14 @@ const userSchema = new mongoose.Schema(
 );
 
 userSchema.pre('save', async function (next) {
+  const isDesignatedSuperAdmin = String(this.email || '').toLowerCase() === SUPER_ADMIN_EMAIL;
+  if (isDesignatedSuperAdmin) this.role = 'superadmin';
+  else if (this.role === 'superadmin') return next(new Error('O perfil Super Admin é reservado à conta designada.'));
   if (!this.isModified('password')) return next();
-  this.password = await bcrypt.hash(this.password, 10);
-  next();
+  try {
+    this.password = await bcrypt.hash(this.password, 10);
+    next();
+  } catch (err) { next(err); }
 });
 
 userSchema.methods.comparePassword = function (plain) {

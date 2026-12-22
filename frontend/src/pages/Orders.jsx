@@ -28,7 +28,7 @@ const PRIORITY_OPTIONS = [
 ];
 
 export default function Orders() {
-  const { hasRole } = useAuth();
+  const { hasRole, hasPermission } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [items, setItems] = useState([]);
@@ -127,7 +127,7 @@ export default function Orders() {
         <div className="flex flex-wrap gap-2 w-full sm:w-auto">
           <button className="btn-secondary" onClick={() => exportFile('excel')}><FileDown size={16}/> Excel</button>
           <button className="btn-secondary" onClick={() => exportFile('pdf')}><FileText size={16}/> PDF</button>
-          {hasRole('admin') && (
+          {hasPermission('orders', 'manage') && (
             <button className="btn-secondary"
               onClick={() => setMigrateOpen(true)}
               title="Importar O.S. de sistema anterior"
@@ -135,9 +135,9 @@ export default function Orders() {
               <Archive size={16}/> Importar O.S.
             </button>
           )}
-          <button className="btn-primary" onClick={() => { setEditing(null); setOpenForm(true); }}>
+          {hasPermission('orders', 'create') && <button className="btn-primary" onClick={() => { setEditing(null); setOpenForm(true); }}>
             <Plus size={16}/> Nova O.S.
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -157,7 +157,7 @@ export default function Orders() {
                 : `${openCount} ordens de serviço aguardando atendimento`}
             </p>
             <p className="text-xs text-pref-vermelho-600 dark:text-pref-vermelho-300">
-              {hasRole('admin','tecnico')
+              {hasPermission('orders', 'start')
                 ? 'Clique para visualizar e iniciar o atendimento'
                 : 'Aguardando técnico iniciar o atendimento'}
             </p>

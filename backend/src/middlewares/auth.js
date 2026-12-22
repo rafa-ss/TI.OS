@@ -2,6 +2,7 @@ const jwt = require('jsonwebtoken');
 const env = require('../config/env');
 const AppError = require('../utils/AppError');
 const User = require('../models/User');
+const permissionsService = require('../services/permissions.service');
 
 async function authenticate(req, _res, next) {
   try {
@@ -14,9 +15,21 @@ async function authenticate(req, _res, next) {
     const user = await User.findById(decoded.sub);
     if (!user || !user.active) throw new AppError('Usuário inválido ou inativo', 401);
 
+    // A conta designada é a única Super Admin. Promove automaticamente a conta
+    // existente sem exigir migração manual e impede privilégios por token antigo.
+    const normalizedEmail = String(user.email || '').toLowerCase();
+    if (normalizedEmail === permissionsService.SUPER_ADMIN_EMAIL && user.role !== 'superadmin') {
+      user.role = 'superadmin';
+      await user.save();
+    }
+    if (normalizedEmail !== permissionsService.SUPER_ADMIN_EMAIL && user.role === 'superadmin') {
+      user.role = 'admin';
+      await user.save();
+    }
+
     req.user = user;
     req.token = token;
-    next();
+    return permissionsService.authorizeRequest(req, _res, next);
   } catch (err) {
     if (err.name === 'JsonWebTokenError' || err.name === 'TokenExpiredError') {
       return next(new AppError('Token inválido ou expirado', 401));
@@ -29,12 +42,11 @@ async function authenticate(req, _res, next) {
  * Middleware RBAC. Aceita lista de roles.
  * Ex.: authorize('admin'), authorize('admin','tecnico')
  */
-function authorize(...roles) {
+function authorize(..._legacyRoles) {
+  // A decisão central já foi tomada por authorizeRequest em authenticate().
+  // Mantido para compatibilidade com a declaração das rotas existentes.
   return (req, _res, next) => {
     if (!req.user) return next(new AppError('Não autenticado', 401));
-    if (roles.length && !roles.includes(req.user.role)) {
-      return next(new AppError('Acesso negado para este perfil', 403));
-    }
     next();
   };
 }

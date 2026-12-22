@@ -8,6 +8,7 @@
     "dev": "nodemon src/server.js",
     "start": "node src/server.js",
     "seed": "node src/utils/seed.js",
+    "promote-superadmin": "node src/utils/promoteSuperAdmin.js",
     "lint": "echo \"No linter configured\"",
     "set-os-counter": "node src/utils/setOrderCounter.js",
     "merge-stock": "node src/utils/mergeStockDuplicates.js",

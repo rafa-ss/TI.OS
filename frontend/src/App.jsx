@@ -40,25 +40,25 @@ export default function App() {
           </ProtectedRoute>
         }
       >
-        <Route index element={<Dashboard />} />
-        <Route path="ordens" element={<Orders />} />
-        <Route path="ordens/:id" element={<OrderDetail />} />
-        <Route path="equipamentos" element={<ProtectedRoute roles={['admin','tecnico']}><Equipment /></ProtectedRoute>} />
-        <Route path="laboratorios" element={<ProtectedRoute roles={['admin','tecnico']}><Laboratories /></ProtectedRoute>} />
-        <Route path="laboratorios/:id" element={<ProtectedRoute roles={['admin','tecnico']}><LaboratoryDetail /></ProtectedRoute>} />
+        <Route index element={<ProtectedRoute permission="dashboard.access"><Dashboard /></ProtectedRoute>} />
+        <Route path="ordens" element={<ProtectedRoute permission="orders.access"><Orders /></ProtectedRoute>} />
+        <Route path="ordens/:id" element={<ProtectedRoute permission="orders.access"><OrderDetail /></ProtectedRoute>} />
+        <Route path="equipamentos" element={<ProtectedRoute permission="equipment.access"><Equipment /></ProtectedRoute>} />
+        <Route path="laboratorios" element={<ProtectedRoute permission="laboratories.access"><Laboratories /></ProtectedRoute>} />
+        <Route path="laboratorios/:id" element={<ProtectedRoute permission="laboratories.access"><LaboratoryDetail /></ProtectedRoute>} />
         {/* Kits agora vive dentro da página de Equipamentos (aba). Mantém a rota
             antiga redirecionando para não quebrar links salvos. */}
         <Route path="kits" element={<Navigate to="/equipamentos" replace />} />
-        <Route path="equipamentos/:id" element={<ProtectedRoute roles={['admin','tecnico']}><EquipmentDetail /></ProtectedRoute>} />
-        <Route path="escolas" element={<Schools />} />
-        <Route path="internet" element={<ProtectedRoute roles={['admin', 'tecnico', 'atendente']}><InternetRequests /></ProtectedRoute>} />
-        <Route path="chat" element={<Chat />} />
-        <Route path="perfil" element={<Profile />} />
-        <Route path="relatorios" element={<ProtectedRoute roles={['admin','tecnico']}><Reports /></ProtectedRoute>} />
-        <Route path="usuarios" element={<ProtectedRoute roles={['admin']}><Users /></ProtectedRoute>} />
-        <Route path="configuracoes/:section?" element={<Settings />} />
-        <Route path="atendimento-gestorweb" element={<ProtectedRoute roles={['admin','tecnico','atendente']}><StaffSupport /></ProtectedRoute>} />
-        <Route path="atendimento-gestorweb/chamados/:ticketId" element={<ProtectedRoute roles={['admin','tecnico','atendente']}><StaffSupport /></ProtectedRoute>} />
+        <Route path="equipamentos/:id" element={<ProtectedRoute permission="equipment.access"><EquipmentDetail /></ProtectedRoute>} />
+        <Route path="escolas" element={<ProtectedRoute permission="schools.access"><Schools /></ProtectedRoute>} />
+        <Route path="internet" element={<ProtectedRoute permission="internet.access"><InternetRequests /></ProtectedRoute>} />
+        <Route path="chat" element={<ProtectedRoute permission="chat.access"><Chat /></ProtectedRoute>} />
+        <Route path="perfil" element={<ProtectedRoute permission="profile.access"><Profile /></ProtectedRoute>} />
+        <Route path="relatorios" element={<ProtectedRoute permission="reports.access"><Reports /></ProtectedRoute>} />
+        <Route path="usuarios" element={<ProtectedRoute permission="users.access"><Users /></ProtectedRoute>} />
+        <Route path="configuracoes/:section?" element={<ProtectedRoute permission="settings.access"><Settings /></ProtectedRoute>} />
+        <Route path="atendimento-gestorweb" element={<ProtectedRoute permission="support.access"><StaffSupport /></ProtectedRoute>} />
+        <Route path="atendimento-gestorweb/chamados/:ticketId" element={<ProtectedRoute permission="support.access"><StaffSupport /></ProtectedRoute>} />
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />

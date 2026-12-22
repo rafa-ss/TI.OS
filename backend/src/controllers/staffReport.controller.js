@@ -6,6 +6,7 @@
  * - Admin: pode ver de qualquer um, ou o consolidado de todos
  */
 const asyncHandler = require('../utils/asyncHandler');
+const permissionService = require('../services/permissions.service');
 const PDFDocument = require('pdfkit');
 const fs = require('fs');
 const path = require('path');
@@ -57,8 +58,8 @@ function fmtMes(d) {
  * Verifica se o usuário pode acessar dados de outro
  * (admin pode tudo; técnico/atendente só pode ver os próprios).
  */
-function ensureCanAccess(req, targetUserId) {
-  if (req.user.role === 'admin') return;
+async function ensureCanAccess(req, targetUserId) {
+  if (await permissionService.can(req.user, 'staffReports', 'manage')) return;
   if (String(targetUserId) !== String(req.user._id)) {
     throw new AppError('Você só pode visualizar seus próprios relatórios', 403);
   }
@@ -74,7 +75,7 @@ function ensureCanAccess(req, targetUserId) {
 exports.getActivities = asyncHandler(async (req, res) => {
   const { from, to } = rangeFromQuery(req);
   const userId = req.query.user || req.user._id;
-  ensureCanAccess(req, userId);
+  await ensureCanAccess(req, userId);
 
   const user = await User.findById(userId).select('name email role');
   if (!user) throw new AppError('Usuário não encontrado', 404);
@@ -126,11 +127,11 @@ exports.getActivities = asyncHandler(async (req, res) => {
  * Visão geral (admin) — todos os técnicos e seus números.
  */
 exports.teamOverview = asyncHandler(async (req, res) => {
-  if (req.user.role !== 'admin') throw new AppError('Acesso restrito a administradores', 403);
+  if (!(await permissionService.can(req.user, 'staffReports', 'manage'))) throw new AppError('Seu perfil não pode visualizar os relatórios da equipe.', 403);
   const { from, to } = rangeFromQuery(req);
 
   const staff = await User.find({
-    role: { $in: ['admin', 'tecnico'] }, active: true,
+    role: { $in: ['superadmin', 'admin', 'tecnico'] }, active: true,
   }).select('_id name role email').sort({ name: 1 });
 
   const lines = [];
@@ -166,7 +167,7 @@ exports.teamOverview = asyncHandler(async (req, res) => {
 // =================================================================
 exports.listMyActivities = asyncHandler(async (req, res) => {
   const userId = req.query.user || req.user._id;
-  ensureCanAccess(req, userId);
+  await ensureCanAccess(req, userId);
   const { from, to } = rangeFromQuery(req);
   const items = await Activity.find({ user: userId, date: { $gte: from, $lte: to } })
     .populate('school', 'name inep')
@@ -176,7 +177,7 @@ exports.listMyActivities = asyncHandler(async (req, res) => {
 
 exports.createActivity = asyncHandler(async (req, res) => {
   const userId = req.body.user || req.user._id;
-  ensureCanAccess(req, userId);
+  await ensureCanAccess(req, userId);
   const item = await Activity.create({ ...req.body, user: userId });
   res.status(201).json({ success: true, item });
 });
@@ -184,7 +185,7 @@ exports.createActivity = asyncHandler(async (req, res) => {
 exports.updateActivity = asyncHandler(async (req, res) => {
   const item = await Activity.findById(req.params.id);
   if (!item) throw new AppError('Atividade não encontrada', 404);
-  ensureCanAccess(req, item.user);
+  await ensureCanAccess(req, item.user);
   Object.assign(item, req.body);
   await item.save();
   res.json({ success: true, item });
@@ -193,7 +194,7 @@ exports.updateActivity = asyncHandler(async (req, res) => {
 exports.removeActivity = asyncHandler(async (req, res) => {
   const item = await Activity.findById(req.params.id);
   if (!item) throw new AppError('Atividade não encontrada', 404);
-  ensureCanAccess(req, item.user);
+  await ensureCanAccess(req, item.user);
   await item.deleteOne();
   res.json({ success: true });
 });
@@ -270,7 +271,7 @@ function buildIndividualPdf(data, opts = {}) {
         .text(`Período: ${fmtDate(period.from)} a ${fmtDate(period.to)}`,
           60, doc.y, { align: 'center', width: contentW });
       doc.moveDown(0.2);
-      doc.text(`Servidor(a): ${user.name}  ·  Função: ${user.role === 'admin' ? 'Administrador' : user.role === 'tecnico' ? 'Técnico' : 'Atendente'}`,
+      doc.text(`Servidor(a): ${user.name}  ·  Função: ${user.role === 'superadmin' ? 'Super Admin' : user.role === 'admin' ? 'Administrador' : user.role === 'tecnico' ? 'Técnico' : 'Atendente'}`,
         60, doc.y, { align: 'center', width: contentW });
 
       doc.moveDown(1);
@@ -392,7 +393,7 @@ function buildIndividualPdf(data, opts = {}) {
 // =================================================================
 exports.individualPdf = asyncHandler(async (req, res) => {
   const userId = req.query.user || req.user._id;
-  ensureCanAccess(req, userId);
+  await ensureCanAccess(req, userId);
   const { from, to } = rangeFromQuery(req);
   const user = await User.findById(userId).select('name email role');
   if (!user) throw new AppError('Usuário não encontrado', 404);
@@ -434,11 +435,11 @@ exports.individualPdf = asyncHandler(async (req, res) => {
 });
 
 exports.teamPdf = asyncHandler(async (req, res) => {
-  if (req.user.role !== 'admin') throw new AppError('Apenas admin', 403);
+  if (!(await permissionService.can(req.user, 'staffReports', 'manage'))) throw new AppError('Seu perfil não pode visualizar os relatórios da equipe.', 403);
   const { from, to } = rangeFromQuery(req);
 
   const staff = await User.find({
-    role: { $in: ['admin', 'tecnico'] }, active: true,
+    role: { $in: ['superadmin', 'admin', 'tecnico'] }, active: true,
   }).select('_id name role').sort({ name: 1 });
 
   const doc = new PDFDocument({
@@ -510,7 +511,7 @@ exports.teamPdf = asyncHandler(async (req, res) => {
 
     doc.rect(60, y, contentW, 22).stroke('#cbd5e1');
     x = 60;
-    [u.name + ` (${u.role === 'admin' ? 'Admin' : 'Téc.'})`, orders, finalized, labs, activities]
+    [u.name + ` (${u.role === 'superadmin' ? 'Super Admin' : u.role === 'admin' ? 'Admin' : 'Téc.'})`, orders, finalized, labs, activities]
       .forEach((v, i) => {
         doc.fillColor('#000').text(String(v), x + 4, y + 6,
           { width: cols[i].w - 8, align: cols[i].align || 'left' });

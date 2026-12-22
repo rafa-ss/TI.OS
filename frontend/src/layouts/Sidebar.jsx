@@ -42,13 +42,14 @@ const groups = [
 ];
 
 export default function Sidebar({ open, onClose }) {
-  const { user, logout } = useAuth();
+  const { user, logout, hasPermission } = useAuth();
   const { settings } = useAppSettings();
+  const permissionModules = { '/': 'dashboard', '/ordens': 'orders', '/laboratorios': 'laboratories', '/equipamentos': 'equipment', '/relatorios': 'reports', '/atendimento-gestorweb': 'support', '/escolas': 'schools', '/internet': 'internet', '/chat': 'chat', '/usuarios': 'users', '/configuracoes': 'settings' };
   const visibleGroups = groups
-    .map((group) => ({ ...group, label: group.label === 'ADMINISTRAÇÃO' && user?.role !== 'admin' ? 'PREFERÊNCIAS' : group.label, items: group.items
-      .filter((item) => item.roles.includes(user?.role))
+    .map((group) => ({ ...group, label: group.label === 'ADMINISTRAÇÃO' && !['admin', 'superadmin'].includes(user?.role) ? 'PREFERÊNCIAS' : group.label, items: group.items
+      .filter((item) => hasPermission(permissionModules[item.to] || 'dashboard', 'access'))
       .map((item) => {
-        if (item.fixed) return { ...item, label: user?.role === 'admin' ? 'Configurações' : 'Personalização', order: 1000 };
+        if (item.fixed) return { ...item, label: ['admin', 'superadmin'].includes(user?.role) ? 'Configurações' : 'Personalização', order: 1000 };
         const preference = settings.navigation?.find((entry) => entry.path === item.to);
         return { ...item, label: preference?.label || item.label, enabled: preference?.enabled !== false, order: preference?.order ?? 0 };
       })

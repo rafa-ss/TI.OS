@@ -5,7 +5,7 @@
 
 ## Ajustes aplicados
 
-- Tela de login restaurada à composição original: cartão central, fundo azul-marinho com circuito, ícones tecnológicos flutuantes, informações CTEC e os mesmos controles de autenticação.
+- Tela de login restaurada à composição original: cartão central, fundo azul-marinho com circuito, ícones tecnológicos flutuantes, informações CTEC e os mesmos controles de autenticação. O botão “Entrar” usa azul fixo (`blue-700`), como solicitado.
 - Não há mais logotipo CTEC embutido nesta alteração. Login, menu lateral, portal escolar e favicon usam o logotipo global salvo em Configurações; URLs de upload local são resolvidas pelo host da API. A tela de configurações continua permitindo que somente administradores atualizem essa imagem global. Referências antigas ao caminho temporário `/ctec-logo.png` são limpas pelas configurações da API.
 - Abas de atendimento GestorWeb (“Fila de chamados”, “Cadastros pendentes” e “Excluídos”) agora usam os estilos de botão do tema: a aba ativa acompanha a cor principal e o estilo configurado; as inativas usam a superfície e cores do tema, sem azul fixo.
 - Formulário de cadastro/edição de escolas: campos passam a empilhar em telas estreitas e só usam colunas em telas maiores.

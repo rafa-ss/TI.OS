@@ -3,6 +3,28 @@ const User = require('../models/User');
 const AppError = require('../utils/AppError');
 const { getPagination, paginate } = require('../utils/paginate');
 const storageService = require('../services/storage.service');
+const permissionService = require('../services/permissions.service');
+const RolePermissions = require('../models/RolePermissions');
+const SUPER_ADMIN_EMAIL = permissionService.SUPER_ADMIN_EMAIL;
+const isDesignatedSuperAdmin = (user) => String(user?.email || '').toLowerCase() === SUPER_ADMIN_EMAIL;
+
+exports.getMyPermissions = asyncHandler(async (req, res) => {
+  const role = permissionService.normalizeRole(req.user.role, req.user.email);
+  const permissions = role === 'superadmin'
+    ? Object.fromEntries(RolePermissions.MODULES.map((module) => [module, Object.fromEntries(RolePermissions.ACTIONS.map((action) => [action, true]))]))
+    : (await permissionService.getPermissions())[role] || {};
+  res.json({ success: true, role, permissions });
+});
+
+exports.getRolePermissions = asyncHandler(async (_req, res) => {
+  const permissions = await permissionService.getPermissions();
+  res.json({ success: true, permissions, modules: RolePermissions.MODULES, actions: RolePermissions.ACTIONS, roles: ['atendente', 'tecnico', 'admin'] });
+});
+
+exports.updateRolePermissions = asyncHandler(async (req, res) => {
+  const permissions = await permissionService.savePermissions(req.body?.permissions, req.user._id);
+  res.json({ success: true, permissions });
+});
 
 exports.list = asyncHandler(async (req, res) => {
   const { q, role, active } = req.query;
@@ -24,8 +46,8 @@ exports.list = asyncHandler(async (req, res) => {
  */
 exports.staff = asyncHandler(async (req, res) => {
   const { role } = req.query;
-  const filter = { active: true, role: { $in: ['admin', 'tecnico', 'atendente'] } };
-  if (role && ['admin', 'tecnico', 'atendente'].includes(role)) filter.role = role;
+  const filter = { active: true, role: { $in: ['superadmin', 'admin', 'tecnico', 'atendente'] } };
+  if (role && ['superadmin', 'admin', 'tecnico', 'atendente'].includes(role)) filter.role = role;
 
   const items = await User.find(filter)
     .select('name role email')
@@ -42,16 +64,34 @@ exports.get = asyncHandler(async (req, res) => {
 });
 
 exports.create = asyncHandler(async (req, res) => {
-  const exists = await User.findOne({ email: req.body.email.toLowerCase() });
+  const payload = { ...req.body };
+  if (String(payload.email || '').toLowerCase() === SUPER_ADMIN_EMAIL || payload.role === 'superadmin') {
+    throw new AppError('A conta Super Admin é reservada e não pode ser criada por aqui.', 403);
+  }
+  delete payload.permissions;
+  const exists = await User.findOne({ email: payload.email.toLowerCase() });
   if (exists) throw new AppError('E-mail já cadastrado', 409);
-  const user = await User.create(req.body);
+  const user = await User.create(payload);
   res.status(201).json({ success: true, user });
 });
 
 exports.update = asyncHandler(async (req, res) => {
   const user = await User.findById(req.params.id);
   if (!user) throw new AppError('Usuário não encontrado', 404);
-  Object.assign(user, req.body);
+  if (isDesignatedSuperAdmin(user) && !isDesignatedSuperAdmin(req.user)) {
+    throw new AppError('Somente a conta Super Admin pode alterar a conta protegida.', 403);
+  }
+  const payload = { ...req.body };
+  delete payload.permissions;
+  if (payload.role === 'superadmin' || (payload.email && String(payload.email).toLowerCase() === SUPER_ADMIN_EMAIL && !isDesignatedSuperAdmin(user))) {
+    throw new AppError('O perfil Super Admin é exclusivo da conta designada.', 403);
+  }
+  if (isDesignatedSuperAdmin(user)) {
+    delete payload.role;
+    delete payload.email;
+    payload.active = true;
+  }
+  Object.assign(user, payload);
   await user.save();
   res.json({ success: true, user });
 });
@@ -60,8 +100,10 @@ exports.remove = asyncHandler(async (req, res) => {
   if (req.user._id.toString() === req.params.id) {
     throw new AppError('Você não pode remover a si mesmo', 400);
   }
+  const target = await User.findById(req.params.id);
+  if (!target) throw new AppError('Usuário não encontrado', 404);
+  if (isDesignatedSuperAdmin(target)) throw new AppError('A conta Super Admin não pode ser removida.', 403);
   const user = await User.findByIdAndDelete(req.params.id);
-  if (!user) throw new AppError('Usuário não encontrado', 404);
   res.json({ success: true, message: 'Usuário removido' });
 });
 

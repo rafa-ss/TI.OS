@@ -131,6 +131,7 @@ export const SERVICE_LOCATION_COLOR = {
 };
 
 export const ROLE_LABEL = {
+  superadmin: 'Super Admin',
   admin: 'Administrador',
   tecnico: 'Técnico',
   atendente: 'Atendente',

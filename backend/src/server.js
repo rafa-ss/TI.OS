@@ -3,8 +3,38 @@ const app = require('./app');
 const env = require('./config/env');
 const logger = require('./utils/logger');
 const { connectDatabase } = require('./config/database');
+const User = require('./models/User');
+const SUPER_ADMIN_EMAIL = 'rafasantos.tec@gmail.com';
 const { ensureAdmin, ensureDefaultKits, syncTermCounters, syncAllStations, backfillOrderDueDates } = require('./utils/seed');
 const { run: renumberTerms } = require('./utils/renumberTerms2026');
+
+async function ensureSuperAdmin() {
+  // Normaliza qualquer concessão antiga e promove a conta predefinida sem
+  // depender de um novo login. Nunca cria uma conta nem altera a senha.
+  await User.updateMany(
+    { role: 'superadmin', email: { $ne: SUPER_ADMIN_EMAIL } },
+    { $set: { role: 'admin' } }
+  );
+  let account = await User.findOne({ email: SUPER_ADMIN_EMAIL });
+  if (!account) {
+    const candidates = await User.find({}).select('_id email').lean();
+    const match = candidates.find((item) => String(item.email || '').trim().toLowerCase() === SUPER_ADMIN_EMAIL);
+    if (match) account = await User.findById(match._id);
+  }
+  if (!account) {
+    logger.warn(`[rbac] conta Super Admin não encontrada: ${SUPER_ADMIN_EMAIL}`);
+    return;
+  }
+  if (!account.active) {
+    logger.warn(`[rbac] conta Super Admin está inativa: ${SUPER_ADMIN_EMAIL}`);
+  }
+  if (account.email !== SUPER_ADMIN_EMAIL || account.role !== 'superadmin') {
+    account.email = SUPER_ADMIN_EMAIL;
+    account.role = 'superadmin';
+    await account.save();
+    logger.info(`[rbac] Super Admin configurado: ${SUPER_ADMIN_EMAIL}`);
+  }
+}
 
 async function bootstrap() {
   // Inicia o HTTP imediatamente — não trava sem Mongo
@@ -19,6 +49,7 @@ async function bootstrap() {
   if (mongoose.connection.readyState === 1) {
     try {
       await ensureAdmin();
+      await ensureSuperAdmin();
       await ensureDefaultKits();
 
       // Recontagem/renumeração automática dos Termos de Entrega por ANO DE

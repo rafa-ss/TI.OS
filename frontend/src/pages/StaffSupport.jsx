@@ -34,7 +34,7 @@ export default function StaffSupport() {
   const { ticketId } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
-  const isAdmin = user?.role === 'admin';
+  const isAdmin = ['admin', 'superadmin'].includes(user?.role);
   const ticketIdRef = useRef(ticketId);
   ticketIdRef.current = ticketId;
   const [tab, setTab] = useState('tickets');
