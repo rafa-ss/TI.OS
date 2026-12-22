@@ -10,8 +10,8 @@
 - Abas de atendimento GestorWeb (“Fila de chamados”, “Cadastros pendentes” e “Excluídos”) agora usam os estilos de botão do tema: a aba ativa acompanha a cor principal e o estilo configurado; as inativas usam a superfície e cores do tema, sem azul fixo.
 - Formulário de cadastro/edição de escolas: campos passam a empilhar em telas estreitas e só usam colunas em telas maiores.
 - Formulário de lote de estoque: mesma adaptação de coluna única no celular.
-- CORS: passou a liberar apenas origens explicitamente listadas; origem não listada não recebe autorização CORS.
-- Segurança de inicialização: produção agora exige `JWT_SECRET` com pelo menos 32 caracteres e `CORS_ORIGIN` explícito.
+- CORS: mantém allowlist exata, inclui o domínio online reportado (`https://ti-os-lql6.vercel.app`) e origens locais por padrão; domínios próprios podem ser adicionados em `CORS_ORIGIN`. Origem não listada continua sem autorização.
+- Segurança de inicialização: produção exige que `JWT_SECRET` esteja definido; segredo com menos de 32 caracteres gera alerta, sem derrubar uma implantação que já usa esse segredo. O CORS usa o domínio Vercel atual na allowlist padrão, sem exigir `CORS_ORIGIN`.
 - Removidos valores padrão compartilhados para `SCHOOL_PORTAL_INITIAL_PASSWORD` e `SEED_ADMIN_PASSWORD`. A criação do administrador inicial exige senha configurada com pelo menos 12 caracteres; a senha não é mais escrita no log.
 - Vite permite o hostname de preview `.e2b.app`, mantendo a lista de hosts restrita ao domínio do preview.
 - Dependências/lockfiles foram atualizados com correções não-major possíveis; não foi usado `npm audit fix --force`.
@@ -23,8 +23,8 @@
 - Chromium/Playwright em viewports de **320×740, 375×812, 390×844 e 768×1024** para login, escolas, equipamentos, chat e painel: largura de documento/viewport coincidente, sem overflow horizontal detectado e sem erro de runtime nos mocks usados.
 - Após restaurar o login, retestei em **390×844 e 1280×900**: gradiente escuro original e sem overflow ou erro de runtime. Com uma URL de logo simulando a imagem salva em Configurações, login, sidebar, portal escolar e favicon usaram exatamente o mesmo endereço e carregaram a imagem nas duas larguras.
 - Modais de cadastro de escola e lote de estoque em **320, 375 e 390 px**: não provocaram overflow horizontal.
-- Smoke test CORS: origem permitida recebeu `Access-Control-Allow-Origin`; origem não listada não recebeu o cabeçalho.
-- Configuração de produção: inicialização falha sem segredo JWT válido; configuração com segredo de 32 caracteres e origem explícita foi aceita.
+- Smoke test CORS (preflight `OPTIONS`): a origem `https://ti-os-lql6.vercel.app` recebeu `Access-Control-Allow-Origin` mesmo com `CORS_ORIGIN` contendo somente localhost; uma origem aleatória não recebeu o cabeçalho. Configuração `production` sem `CORS_ORIGIN` também iniciou com a allowlist padrão.
+- Configuração de produção: sem `CORS_ORIGIN`, a origem Vercel continua permitida; ausência de `JWT_SECRET` impede inicialização; um segredo curto existente é aceito com alerta e 32 caracteres são aceitos sem alerta.
 - As respostas de API dos testes visuais foram simuladas. Não foi feito login real nem teste integrado com MongoDB, Supabase ou dados de produção.
 
 ## Riscos de dependências ainda pendentes
@@ -50,7 +50,7 @@ Modelos sem segredos reais estão em `backend/.env.example` e `frontend/.env.exa
 Configure no ambiente de produção:
 
 - `JWT_SECRET`: segredo aleatório forte com pelo menos 32 caracteres.
-- `CORS_ORIGIN`: lista separada por vírgulas com as origens exatas da aplicação; não usar `*`.
+- `CORS_ORIGIN`: opcional para a origem `https://ti-os-lql6.vercel.app`, já permitida por padrão. Para outros domínios, informe uma lista separada por vírgulas de origens exatas; não usar `*`.
 - `SEED_ADMIN_PASSWORD`: senha forte com pelo menos 12 caracteres caso o sistema precise criar o administrador inicial.
 - `SCHOOL_PORTAL_INITIAL_PASSWORD`: defina explicitamente se o fluxo de solicitação inicial de acesso escolar deve ficar habilitado. Sem ela, a solicitação inicial fica desabilitada, intencionalmente.
 

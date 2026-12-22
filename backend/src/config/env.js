@@ -1,20 +1,28 @@
 require('dotenv').config();
 
 const NODE_ENV = process.env.NODE_ENV || 'development';
-if (NODE_ENV === 'production' && (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32)) {
-  throw new Error('JWT_SECRET deve estar definido com pelo menos 32 caracteres em produção.');
+if (NODE_ENV === 'production' && !process.env.JWT_SECRET) {
+  throw new Error('JWT_SECRET deve estar definido em produção.');
 }
-if (NODE_ENV === 'production' && !process.env.CORS_ORIGIN) {
-  throw new Error('CORS_ORIGIN deve listar as origens da aplicação em produção.');
+if (NODE_ENV === 'production' && process.env.JWT_SECRET.length < 32) {
+  console.warn('JWT_SECRET tem menos de 32 caracteres; configure um segredo aleatório mais forte.');
 }
+const DEFAULT_CORS_ORIGINS = [
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'https://ti-os-lql6.vercel.app',
+];
+const configuredCorsOrigins = String(process.env.CORS_ORIGIN || '')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+const CORS_ORIGIN = [...new Set([...configuredCorsOrigins, ...DEFAULT_CORS_ORIGINS])];
 
 const env = {
   NODE_ENV,
   PORT: parseInt(process.env.PORT || '5000', 10),
   API_PREFIX: process.env.API_PREFIX || '/api/v1',
-  CORS_ORIGIN: (process.env.CORS_ORIGIN || 'http://localhost:5173')
-    .split(',')
-    .map((s) => s.trim()),
+  CORS_ORIGIN,
 
   MONGODB_URI: process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/os_abaetetuba',
 
