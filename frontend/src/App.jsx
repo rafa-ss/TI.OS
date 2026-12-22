@@ -58,6 +58,7 @@ export default function App() {
         <Route path="usuarios" element={<ProtectedRoute roles={['admin']}><Users /></ProtectedRoute>} />
         <Route path="configuracoes/:section?" element={<Settings />} />
         <Route path="atendimento-gestorweb" element={<ProtectedRoute roles={['admin','tecnico','atendente']}><StaffSupport /></ProtectedRoute>} />
+        <Route path="atendimento-gestorweb/chamados/:ticketId" element={<ProtectedRoute roles={['admin','tecnico','atendente']}><StaffSupport /></ProtectedRoute>} />
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />

@@ -221,6 +221,15 @@ exports.staffTickets = asyncHandler(async (req, res) => {
   res.json({ success: true, items: items.map(safeTicket) });
 });
 
+exports.staffTicketDetail = asyncHandler(async (req, res) => {
+  const ticket = await SchoolSupportTicket.findById(req.params.id)
+    .populate('school', 'name inep municipio')
+    .populate('assignedTo', 'name');
+  if (!ticket) throw new AppError('Chamado não encontrado.', 404);
+  ensureStaffTicketAccess(ticket, req.user);
+  res.json({ success: true, ticket: safeTicket(ticket) });
+});
+
 exports.staffAddMessage = asyncHandler(async (req, res) => {
   const text = String(req.body.text || '').trim();
   if (!text || text.length > 5000) throw new AppError('A resposta deve ter de 1 a 5000 caracteres.', 400);

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowDownWideNarrow, BarChart3, CalendarDays, Check, CheckCircle2, ChevronRight,
   Clock3, Copy, ExternalLink, FileText, Inbox, Link2, MessageCircle, Paperclip,
@@ -29,6 +30,10 @@ const errorMessage = (err, fallback) => err.response?.data?.message || fallback;
 const getQueueDate = (ticket) => new Date(ticket.queueEnteredAt || ticket.createdAt || 0).getTime();
 
 export default function StaffSupport() {
+  const { ticketId } = useParams();
+  const navigate = useNavigate();
+  const ticketIdRef = useRef(ticketId);
+  ticketIdRef.current = ticketId;
   const [tab, setTab] = useState('tickets');
   const [enrollments, setEnrollments] = useState([]);
   const [tickets, setTickets] = useState([]);
@@ -57,6 +62,20 @@ export default function StaffSupport() {
   useEffect(() => {
     load().catch((err) => toast.error(errorMessage(err, 'Não foi possível carregar o atendimento GestorWeb.')));
   }, [load]);
+
+  useEffect(() => {
+    if (!ticketId) { setSelected(null); return undefined; }
+    let active = true;
+    setSelected(null);
+    api.get(`/school-support/staff/tickets/${ticketId}`)
+      .then(({ data }) => { if (active) setSelected(data.ticket); })
+      .catch((err) => {
+        if (!active) return;
+        toast.error(errorMessage(err, 'Este chamado não está disponível para seu perfil.'));
+        navigate('/atendimento-gestorweb', { replace: true });
+      });
+    return () => { active = false; };
+  }, [ticketId, navigate]);
 
   // Server-Sent Events keep the technician board current without manual refresh.
   useEffect(() => {
@@ -90,6 +109,10 @@ export default function StaffSupport() {
                 const event = JSON.parse(dataLine.slice(5).trim());
                 if (event.type === 'ticket.created') toast('Novo chamado entrou na fila.', { icon: '📨' });
                 if (event.type === 'ticket.updated' && event.reason === 'school-reply') toast('Uma escola respondeu a um chamado.', { icon: '💬' });
+                if (event.type === 'ticket.removed' && event.ticketId === ticketIdRef.current) {
+                  toast('Este chamado foi assumido por outro profissional.');
+                  navigate('/atendimento-gestorweb', { replace: true });
+                }
                 if (event.type?.startsWith('ticket.')) loadRef.current?.().catch(() => {});
               } catch { /* Ignore malformed event frames and keep the stream alive. */ }
             }
@@ -193,6 +216,13 @@ export default function StaffSupport() {
   }, [filteredTickets]);
   const pendingCount = enrollments.filter((item) => item.status === 'pending_review').length;
 
+  if (ticketId) return <TicketDetailPage
+    ticket={selected} busy={busy} reply={reply} setReply={setReply}
+    onClose={() => { setReply(''); navigate('/atendimento-gestorweb'); }}
+    onStatus={(status) => selected && changeStatus(selected, status)}
+    onReply={sendReply} onAttachment={openAttachment}
+  />;
+
   return <div className="space-y-5">
     <header className="flex flex-wrap items-end justify-between gap-3">
       <div><p className="mb-1 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[.14em] text-blue-700"><ShieldCheck size={14}/> Canal externo das escolas</p><h1 className="text-2xl font-bold text-slate-900 dark:text-white sm:text-3xl">Atendimento GestorWeb</h1><p className="mt-1 text-sm text-slate-500">Fila por ordem de chegada, validação de acessos e relatórios.</p></div>
@@ -219,7 +249,7 @@ export default function StaffSupport() {
           return <section key={column.key} className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-slate-50/80 dark:border-slate-800 dark:bg-slate-900/70">
             <header className="flex items-center justify-between gap-2 border-b border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"><div className="flex items-center gap-2"><span className={`grid h-8 w-8 place-items-center rounded-lg ${column.color === 'amber' ? 'bg-amber-100 text-amber-800' : column.color === 'blue' ? 'bg-blue-100 text-blue-800' : 'bg-emerald-100 text-emerald-800'}`}><Icon size={16}/></span><div><h2 className="text-sm font-bold">{column.title}</h2><p className="text-[10px] text-slate-500">{column.hint}</p></div></div><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-200">{items.length}</span></header>
             <div className="max-h-[68vh] min-h-32 space-y-3 overflow-y-auto p-3">
-              {items.length ? items.map((ticket, index) => <TicketCard key={ticket._id} ticket={ticket} next={column.key === 'aberto' && index === 0} onOpen={() => setSelected(ticket)} onStart={() => changeStatus(ticket, 'em_atendimento')}/>) : <div className="rounded-xl border border-dashed border-slate-300 bg-white/70 px-4 py-8 text-center text-xs text-slate-500 dark:border-slate-700 dark:bg-slate-900/50">{column.key === 'aberto' ? 'Nenhum chamado aguardando.' : column.key === 'em_andamento' ? 'Nenhum atendimento em andamento.' : 'Ainda não há chamados resolvidos.'}</div>}
+              {items.length ? items.map((ticket, index) => <TicketCard key={ticket._id} ticket={ticket} next={column.key === 'aberto' && index === 0} onOpen={() => { setSelected(ticket); navigate(`/atendimento-gestorweb/chamados/${ticket._id}`); }} onStart={() => changeStatus(ticket, 'em_atendimento')}/>) : <div className="rounded-xl border border-dashed border-slate-300 bg-white/70 px-4 py-8 text-center text-xs text-slate-500 dark:border-slate-700 dark:bg-slate-900/50">{column.key === 'aberto' ? 'Nenhum chamado aguardando.' : column.key === 'em_andamento' ? 'Nenhum atendimento em andamento.' : 'Ainda não há chamados resolvidos.'}</div>}
             </div>
           </section>;
         })}
@@ -234,8 +264,6 @@ export default function StaffSupport() {
       {report ? <><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5"><Metric label="Total recebido" value={report.total}/><Metric label="Em aberto" value={report.byStatus.aberto}/><Metric label="Em andamento" value={report.byStatus.em_atendimento + report.byStatus.aguardando_escola}/><Metric label="Resolvido" value={report.byStatus.resolvido}/><Metric label="Média até resolução" value={`${report.averageResolutionHours} h`}/></div><div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800"><div className="border-b border-slate-200 p-4 dark:border-slate-800"><h3 className="text-sm font-bold">Chamados por escola</h3><p className="mt-1 text-xs text-slate-500">Até 20 escolas com mais solicitações no período.</p></div>{report.bySchool.length ? <div className="overflow-x-auto"><table className="table-modern"><thead><tr><th>Escola</th><th>INEP</th><th>Chamados</th></tr></thead><tbody>{report.bySchool.map((item) => <tr key={item.inep || item.school}><td>{item.school || 'Escola não identificada'}</td><td>{item.inep || '—'}</td><td>{item.count}</td></tr>)}</tbody></table></div> : <p className="p-5 text-sm text-slate-500">Nenhum chamado no período escolhido.</p>}</div></> : <div className="py-10 text-center text-sm text-slate-500">{busy ? 'Carregando relatório...' : 'Selecione o período e gere o relatório.'}</div>}
     </section>}
 
-    {selected && <TicketDetail ticket={selected} busy={busy} reply={reply} setReply={setReply} onClose={() => { setSelected(null); setReply(''); }} onStatus={(status) => changeStatus(selected, status)} onReply={sendReply} onAttachment={openAttachment}/>}
-
     {activation && <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/50 p-4" role="dialog" aria-modal="true"><section className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"><div className="mb-4 grid h-11 w-11 place-items-center rounded-xl bg-emerald-100 text-emerald-700"><MessageCircle size={20}/></div><h2 className="text-lg font-bold">Cadastro conferido</h2><p className="mt-2 text-sm leading-6 text-slate-600">Envie este código ao WhatsApp confirmado do responsável. O código é de uso único e expira em 30 minutos.</p><p className="mt-3 text-xs text-slate-500">Escola: <b>{activation.account.school?.name}</b> · {activation.phone}</p><div className="my-5 flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 p-4"><span className="font-mono text-2xl font-extrabold tracking-[.3em] text-blue-800">{activation.code}</span><button onClick={copyActivation} className="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-3 py-2 text-xs font-bold text-white"><Copy size={14}/> Copiar</button></div><p className="mb-4 text-[11px] text-slate-500">O código é exibido somente agora. Se fechar sem copiar, gere outro código na lista.</p><button onClick={() => setActivation(null)} className="w-full rounded-lg border border-slate-200 py-2.5 text-sm font-semibold">Fechar</button></section></div>}
   </div>;
 }
@@ -247,13 +275,37 @@ function TicketCard({ ticket, next, onOpen, onStart }) {
   </article>;
 }
 
-function TicketDetail({ ticket, busy, reply, setReply, onClose, onStatus, onReply, onAttachment }) {
-  return <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/60 p-3 sm:p-5" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section role="dialog" aria-modal="true" aria-labelledby="support-detail-title" className="flex max-h-[94vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900"><header className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 p-4 dark:border-slate-800 sm:p-5"><div><p className="font-mono text-[10px] font-bold text-blue-700 dark:text-blue-300">{ticket.number} · {ticket.school?.name} · INEP {ticket.school?.inep}</p><h2 id="support-detail-title" className="mt-1 text-lg font-bold text-slate-900 dark:text-white">{ticket.subject}</h2><p className="mt-1 text-[11px] text-slate-500">{ticket.module} · {CATEGORY_LABEL[ticket.category] || ticket.category} · Recebido {stamp(ticket.createdAt)}</p></div><div className="flex items-center gap-2"><select aria-label="Mover chamado" className="input h-10 w-auto min-w-40 py-1.5 text-xs" value={ticket.status} disabled={busy} onChange={(event) => onStatus(event.target.value)}><option value="aberto">Em aberto</option><option value="em_atendimento">Em andamento</option><option value="aguardando_escola">Aguardando escola</option><option value="resolvido">Resolvido</option></select><button onClick={onClose} className="btn-ghost !p-2" aria-label="Fechar detalhe"><X size={18}/></button></div></header>
-    <div className="flex-1 space-y-3 overflow-y-auto bg-slate-50/70 p-4 dark:bg-slate-950/30 sm:p-5">{(ticket.messages || []).map((message) => <article key={message._id} className={`max-w-[94%] rounded-xl border p-3 ${message.authorType === 'staff' ? 'ml-auto border-blue-200 bg-blue-50 dark:border-blue-900 dark:bg-blue-950/40' : 'border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900'}`}><div className="flex flex-wrap items-center justify-between gap-2"><b className="text-xs text-slate-800 dark:text-slate-100">{message.authorName}{message.authorType === 'staff' && <span className="ml-2 rounded bg-blue-700 px-1.5 py-0.5 text-[9px] text-white">EQUIPE</span>}</b><time className="text-[10px] text-slate-500">{stamp(message.createdAt)}</time></div><p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-slate-700 dark:text-slate-200">{message.text}</p></article>)}</div>
-    {ticket.attachments?.length > 0 && <div className="flex flex-wrap gap-2 border-t border-slate-100 px-4 py-3 dark:border-slate-800">{ticket.attachments.map((file) => <button key={file._id} onClick={() => onAttachment(file)} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-[11px] dark:border-slate-700"><Paperclip size={13}/>{file.name}</button>)}</div>}
-    <form onSubmit={onReply} className="border-t border-slate-100 p-4 dark:border-slate-800 sm:p-5"><label className="mb-2 block text-xs font-bold text-slate-700 dark:text-slate-200">Responder à escola</label><textarea className="input resize-y" rows={3} maxLength={5000} value={reply} onChange={(event) => setReply(event.target.value)} placeholder="Escreva uma resposta..." required/><div className="mt-3 flex justify-end"><button disabled={busy || !reply.trim()} className="btn-primary"><Send size={15}/>{busy ? 'Enviando...' : 'Enviar resposta'}</button></div></form>
-  </section></div>;
+function TicketDetailPage({ ticket, busy, reply, setReply, onClose, onStatus, onReply, onAttachment }) {
+  if (!ticket) return <div className="mx-auto grid min-h-[55vh] max-w-3xl place-items-center rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm dark:border-slate-800 dark:bg-slate-900"><div><div className="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-2 border-blue-700 border-t-transparent"/><p className="text-sm font-semibold">Carregando o atendimento...</p></div></div>;
+
+  return <div className="mx-auto max-w-7xl space-y-5">
+    <button onClick={onClose} className="inline-flex items-center gap-2 rounded-lg px-2 py-2 text-sm font-semibold text-blue-700 transition hover:bg-blue-50 dark:text-blue-300 dark:hover:bg-blue-950/30"><ChevronRight className="rotate-180" size={17}/> Voltar à fila de chamados</button>
+    <header className="flex flex-wrap items-start justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
+      <div className="min-w-0"><div className="mb-2 flex flex-wrap items-center gap-2"><span className="font-mono text-xs font-bold text-blue-700 dark:text-blue-300">{ticket.number}</span><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${STATUS_STYLE[ticket.status]}`}>{STATUS_LABELS[ticket.status]}</span></div><h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-3xl">{ticket.subject}</h1><p className="mt-2 text-sm text-slate-600 dark:text-slate-300">{ticket.school?.name || 'Escola'} <span className="mx-1 text-slate-400">·</span> INEP {ticket.school?.inep || '—'}</p></div>
+      <div className="flex w-full items-center gap-2 sm:w-auto"><label className="sr-only" htmlFor="support-ticket-status">Situação do chamado</label><select id="support-ticket-status" className="input min-w-48" value={ticket.status} disabled={busy} onChange={(event) => onStatus(event.target.value)}><option value="aberto">Em aberto</option><option value="em_atendimento">Em andamento</option><option value="aguardando_escola">Aguardando resposta da escola</option><option value="resolvido">Resolvido</option></select></div>
+    </header>
+
+    <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
+      <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="border-b border-slate-100 px-5 py-4 dark:border-slate-800 sm:px-6"><h2 className="text-base font-bold text-slate-900 dark:text-white">Conversa do atendimento</h2><p className="mt-1 text-xs text-slate-500">Histórico das mensagens entre a escola e a equipe.</p></div>
+        <div className="space-y-5 bg-slate-50/70 px-4 py-5 dark:bg-slate-950/20 sm:px-6 sm:py-7">{(ticket.messages || []).map((message) => {
+          const fromStaff = message.authorType === 'staff';
+          return <div key={message._id} className={`flex ${fromStaff ? 'justify-end' : 'justify-start'}`}><article className={`w-full max-w-[92%] rounded-2xl border px-4 py-4 shadow-sm sm:max-w-[85%] sm:px-5 ${fromStaff ? 'border-blue-200 bg-blue-50 dark:border-blue-900 dark:bg-blue-950/40' : 'border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900'}`}><div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-black/[.06] pb-2.5 dark:border-white/[.08]"><div className="flex flex-wrap items-center gap-2"><b className="text-sm font-bold text-slate-900 dark:text-white">{message.authorName}</b>{fromStaff && <span className="rounded-md bg-blue-700 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-white">Equipe</span>}</div><time className="text-[11px] text-slate-500">{stamp(message.createdAt)}</time></div><p className="mt-3 whitespace-pre-wrap break-words text-sm leading-7 text-slate-700 dark:text-slate-200 sm:text-[15px]">{message.text}</p></article></div>;
+        })}</div>
+        {ticket.attachments?.length > 0 && <div className="border-t border-slate-100 px-5 py-4 dark:border-slate-800 sm:px-6"><h3 className="mb-3 text-xs font-bold uppercase tracking-wide text-slate-500">Anexos</h3><div className="flex flex-wrap gap-2">{ticket.attachments.map((file) => <button key={file._id} onClick={() => onAttachment(file)} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 transition hover:border-blue-300 hover:bg-blue-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"><Paperclip size={14}/>{file.name}</button>)}</div></div>}
+        <form onSubmit={onReply} className="sticky bottom-2 z-10 border-t border-slate-100 bg-white/95 p-4 shadow-[0_-8px_24px_rgba(15,23,42,.06)] backdrop-blur dark:border-slate-800 dark:bg-slate-900/95 sm:p-5"><label className="mb-2 block text-sm font-bold text-slate-800 dark:text-slate-100" htmlFor="support-reply">Responder à escola</label><textarea id="support-reply" className="input resize-y text-sm leading-6" rows={4} maxLength={5000} value={reply} onChange={(event) => setReply(event.target.value)} placeholder="Escreva uma resposta clara para a escola..." required/><div className="mt-3 flex flex-wrap items-center justify-between gap-3"><p className="text-[11px] text-slate-500">A resposta ficará registrada no histórico do chamado.</p><button disabled={busy || !reply.trim()} className="btn-primary px-5"><Send size={15}/>{busy ? 'Enviando...' : 'Enviar resposta'}</button></div></form>
+      </section>
+
+      <aside className="space-y-4 xl:sticky xl:top-5">
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900"><h2 className="text-sm font-bold text-slate-900 dark:text-white">Resumo do chamado</h2><div className="mt-2 divide-y divide-slate-100 dark:divide-slate-800"><DetailInfo label="Escola" value={ticket.school?.name}/><DetailInfo label="INEP" value={ticket.school?.inep}/><DetailInfo label="Módulo" value={ticket.module}/><DetailInfo label="Tipo" value={CATEGORY_LABEL[ticket.category] || ticket.category}/><DetailInfo label="Recebido" value={stamp(ticket.createdAt)}/><DetailInfo label="Última atualização" value={stamp(ticket.updatedAt)}/></div></section>
+        <section className="rounded-2xl border border-blue-100 bg-blue-50/70 p-5 dark:border-blue-900/60 dark:bg-blue-950/20"><div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white"><Clock3 size={16} className="text-blue-700 dark:text-blue-300"/> Responsável pelo atendimento</div><p className="mt-2 text-sm text-slate-700 dark:text-slate-200">{ticket.assignedTo?.name || (ticket.status === 'aberto' ? 'Ainda não assumido' : 'Equipe de atendimento')}</p>{ticket.queueEnteredAt && <p className="mt-2 text-[11px] text-slate-500">Na fila desde {stamp(ticket.queueEnteredAt)}</p>}</section>
+        <button onClick={onClose} className="btn-secondary w-full justify-center"><ChevronRight className="rotate-180" size={15}/> Voltar à fila</button>
+      </aside>
+    </div>
+  </div>;
 }
+
+function DetailInfo({ label, value }) { return <div className="py-3"><p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">{label}</p><p className="mt-1 break-words text-sm font-medium text-slate-800 dark:text-slate-200">{value || '—'}</p></div>; }
 
 function TabButton({ active, onClick, icon: Icon, label, count }) { return <button onClick={onClick} className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${active ? 'bg-blue-700 text-white shadow-sm' : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'}`}><Icon size={16}/>{label}{count !== undefined && <span className={`rounded-full px-2 py-0.5 text-[10px] ${active ? 'bg-white/20' : 'bg-slate-100 dark:bg-slate-800'}`}>{count}</span>}</button>; }
 function Metric({ label, value }) { return <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-800/50"><p className="text-[11px] font-semibold text-slate-500">{label}</p><p className="mt-1 text-2xl font-extrabold text-slate-900 dark:text-white">{value}</p></div>; }

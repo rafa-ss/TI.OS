@@ -30,6 +30,7 @@ router.get('/staff/reports', ctrl.staffReport);
 router.post('/staff/enrollments/:id/approve', ctrl.staffApproveEnrollment);
 router.post('/staff/enrollments/:id/reject', authorize('admin', 'tecnico'), ctrl.staffRejectEnrollment);
 router.get('/staff/tickets', ctrl.staffTickets);
+router.get('/staff/tickets/:id', ctrl.staffTicketDetail);
 router.post('/staff/tickets/:id/messages', ctrl.staffAddMessage);
 router.patch('/staff/tickets/:id/status', ctrl.staffUpdateStatus);
 router.post('/staff/tickets/:id/attachments', upload.single('file'), ctrl.addAttachment);
