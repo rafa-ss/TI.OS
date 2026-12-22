@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Activity, AlertTriangle, ArrowRight, Boxes, CalendarDays, CheckCircle2,
   ClipboardList, Loader2, Monitor, Package, RefreshCw,
   TrendingUp, Wifi, School, Hash, Headset, MessageCircle, UserCheck,
 } from 'lucide-react';
+import toast from 'react-hot-toast';
 import api from '../services/api';
 import { formatDate, typeLabel, STATUS_LABEL } from '../utils/format';
 import { useAuth } from '../context/AuthContext';
@@ -37,11 +38,11 @@ export default function Dashboard() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [today, setToday] = useState(new Date());
+  const canSeeGestorWeb = hasPermission('support', 'access');
 
   async function load(silent = false) {
     if (silent) setRefreshing(true); else setLoading(true);
     try {
-      const canSeeGestorWeb = hasPermission('support', 'access');
       const [nocResult, internetSummaryResult, internetListResult, gestorNotificationsResult] = await Promise.allSettled([
         api.get('/dashboard/noc'),
         api.get('/internet/summary'),
@@ -67,6 +68,9 @@ export default function Dashboard() {
     }
   }
 
+  const loadRef = useRef(load);
+  loadRef.current = load;
+
   useEffect(() => {
     load();
     const refreshTimer = setInterval(() => load(true), 60000);
@@ -74,6 +78,55 @@ export default function Dashboard() {
     return () => { clearInterval(refreshTimer); clearInterval(dateTimer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // GestorWeb pushes ticket/enrollment events over SSE; refresh the counters immediately.
+  useEffect(() => {
+    if (!canSeeGestorWeb) return undefined;
+    let active = true;
+    let controller;
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    async function connect() {
+      while (active) {
+        controller = new AbortController();
+        try {
+          const token = localStorage.getItem('os_token');
+          if (!token) { await wait(2000); continue; }
+          const apiRoot = String(api.defaults.baseURL || '').replace(/\/$/, '');
+          const response = await fetch(`${apiRoot}/school-support/staff/events`, {
+            headers: { Authorization: `Bearer ${token}`, Accept: 'text/event-stream' },
+            signal: controller.signal,
+          });
+          if (!response.ok || !response.body) throw new Error(`SSE ${response.status}`);
+          const reader = response.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = '';
+          while (active) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const messages = buffer.split('\n\n');
+            buffer = messages.pop() || '';
+            for (const message of messages) {
+              const dataLine = message.split('\n').find((line) => line.startsWith('data:'));
+              if (!dataLine) continue;
+              try {
+                const event = JSON.parse(dataLine.slice(5).trim());
+                if (event.type === 'ticket.created') toast('Novo chamado GestorWeb.', { icon: '📨' });
+                if (event.type === 'ticket.updated' && event.reason === 'school-reply') toast('Uma escola respondeu no GestorWeb.', { icon: '💬' });
+                if (event.type === 'enrollment.created') toast('Novo cadastro escolar para revisar.', { icon: '🏫' });
+                if (event.type?.startsWith('ticket.') || event.type === 'enrollment.created') loadRef.current?.(true);
+              } catch { /* Ignore malformed SSE frames. */ }
+            }
+          }
+        } catch {
+          if (active && !controller.signal.aborted) await wait(3000);
+        }
+        if (active) await wait(500);
+      }
+    }
+    connect();
+    return () => { active = false; controller?.abort(); };
+  }, [canSeeGestorWeb]);
 
   if (loading) return <DashboardLoading />;
   if (!data) return (
@@ -111,11 +164,8 @@ export default function Dashboard() {
         </div>
       </section>
 
-      <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-7" aria-label="Indicadores principais e notificações do GestorWeb">
-        <MetricCard label="Escolas" value={escolas} note="Unidades escolares cadastradas" icon={School} tone="blue" href="/escolas" />
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Indicadores principais">
         <MetricCard label="O.S. abertas" value={os.abertas} note="Aguardando atendimento" icon={ClipboardList} tone="red" href="/ordens" />
-        <MetricCard label="Laboratórios" value={labs.ativos} note="Ativos na rede" icon={Monitor} tone="green" href="/laboratorios" />
-        <MetricCard label="Itens em estoque" value={estoque.total} note={`${estoque.baixo.length} alerta(s) de reposição`} icon={Boxes} tone="yellow" href="/equipamentos" />
         {gestorNotifications && <>
           <MetricCard label="GestorWeb · chamados" value={gestorNotifications.newTickets} note="Novos ou reabertos sem atendimento" icon={Headset} tone="purple" href="/atendimento-gestorweb?tab=tickets" />
           <MetricCard label="GestorWeb · respostas" value={gestorNotifications.schoolReplies} note="Aguardam retorno da equipe" icon={MessageCircle} tone="blue" href="/atendimento-gestorweb?tab=tickets" />

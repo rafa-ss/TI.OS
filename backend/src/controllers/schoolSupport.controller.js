@@ -90,6 +90,7 @@ exports.enroll = asyncHandler(async (req, res) => {
   }
   try {
     const account = await SchoolPortalAccount.create({ school: school._id, inep, fullName, phone, position, status: 'pending_review' });
+    supportEvents.publishToStaff({ type: 'enrollment.created', accountId: account._id.toString(), createdAt: account.createdAt });
     res.status(201).json({ success: true, message: 'Cadastro enviado para conferência. A equipe entrará em contato pelo WhatsApp informado.', account: publicAccount({ ...account.toObject(), school }) });
   } catch (error) {
     if (error.code === 11000) throw new AppError('Já existe uma solicitação de acesso para este INEP.', 409);
