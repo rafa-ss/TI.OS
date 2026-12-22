@@ -4,13 +4,7 @@ O módulo foi adicionado ao frontend/backend existente, com experiência escolar
 
 ## Configuração obrigatória do primeiro acesso
 
-No ambiente do backend, configure uma senha inicial forte e exclusiva para iniciar os cadastros:
-
-```env
-SCHOOL_PORTAL_INITIAL_PASSWORD=uma-senha-temporaria-forte-e-longa
-```
-
-Não use uma senha publicada neste documento, nem a reutilize em outras contas. Reinicie o backend depois de configurá-la. Se a variável não estiver definida, a solicitação de cadastro permanece desabilitada.
+A senha inicial atualmente configurada como padrão é `Ctec@2026`, compartilhada entre as escolas e usada somente para solicitar o cadastro. O responsável ainda não ganha acesso ao portal: a equipe precisa validar o cadastro e enviar o código temporário. Depois da validação, o responsável cria sua senha pessoal. A senha padrão pode ser substituída configurando `SCHOOL_PORTAL_INITIAL_PASSWORD` no ambiente do backend. Reinicie o backend depois de alterar a variável. Essa senha não deve ser usada como senha pessoal de uma conta.
 
 ## Fluxo de ativação
 
