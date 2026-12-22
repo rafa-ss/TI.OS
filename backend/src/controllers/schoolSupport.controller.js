@@ -45,6 +45,7 @@ const signSchoolToken = (account) => jwt.sign({
   schoolId: account.school._id?.toString() || account.school.toString(),
   type: 'school_portal',
   aud: 'school-support',
+  ver: account.sessionVersion || 0,
 }, env.JWT_SECRET, { expiresIn: '12h' });
 const safeTicket = (ticket) => {
   const value = ticket?.toObject ? ticket.toObject() : { ...ticket };
@@ -53,11 +54,12 @@ const safeTicket = (ticket) => {
   return value;
 };
 function getStaffVisibilityFilter(user) {
-  if (user?.role === 'admin') return {};
-  return { $or: [{ assignedTo: null }, { assignedTo: user._id }] };
+  if (user?.role === 'admin') return { archivedAt: null };
+  return { $and: [{ archivedAt: null }, { $or: [{ assignedTo: null }, { assignedTo: user._id }] }] };
 }
 
 function ensureStaffTicketAccess(ticket, user) {
+  if (ticket.archivedAt && user?.role !== 'admin') throw new AppError('Chamado movido para excluídos.', 404);
   if (!user || user.role === 'admin' || !ticket.assignedTo) return;
   const assignedId = ticket.assignedTo?._id?.toString() || ticket.assignedTo.toString();
   if (assignedId !== user._id.toString()) throw new AppError('Este chamado está sendo atendido por outro técnico.', 404);
@@ -134,7 +136,7 @@ exports.login = asyncHandler(async (req, res) => {
 exports.me = asyncHandler(async (req, res) => res.json({ success: true, account: publicAccount(req.schoolAccount) }));
 
 exports.schoolTickets = asyncHandler(async (req, res) => {
-  const items = await SchoolSupportTicket.find({ school: req.schoolAccount.school._id })
+  const items = await SchoolSupportTicket.find({ school: req.schoolAccount.school._id, archivedAt: null })
     .select('-attachments.path')
     .sort({ updatedAt: -1 }).limit(100).lean();
   res.json({ success: true, items: items.map(safeTicket) });
@@ -162,7 +164,7 @@ exports.schoolCreateTicket = asyncHandler(async (req, res) => {
 exports.schoolAddMessage = asyncHandler(async (req, res) => {
   const text = String(req.body.text || '').trim();
   if (text.length < 1 || text.length > 5000) throw new AppError('A mensagem deve ter de 1 a 5000 caracteres.', 400);
-  const ticket = await SchoolSupportTicket.findOne({ _id: req.params.id, school: req.schoolAccount.school._id });
+  const ticket = await SchoolSupportTicket.findOne({ _id: req.params.id, school: req.schoolAccount.school._id, archivedAt: null });
   if (!ticket) throw new AppError('Chamado não encontrado.', 404);
   ticket.messages.push({ authorType: 'school', authorName: req.schoolAccount.fullName, text });
   ticket.lastSchoolReplyAt = new Date();
@@ -178,7 +180,7 @@ exports.schoolAddMessage = asyncHandler(async (req, res) => {
 });
 
 exports.staffEnrollments = asyncHandler(async (_req, res) => {
-  const items = await SchoolPortalAccount.find({ status: { $in: ['pending_review', 'pending_activation', 'active'] } })
+  const items = await SchoolPortalAccount.find({ status: { $in: ['pending_review', 'pending_activation', 'active', 'blocked'] } })
     .populate('school', 'name inep municipio situacao')
     .populate('reviewedBy', 'name')
     .sort({ createdAt: 1 }).lean();
@@ -189,6 +191,7 @@ exports.staffApproveEnrollment = asyncHandler(async (req, res) => {
   const account = await SchoolPortalAccount.findById(req.params.id).populate('school', 'name inep municipio');
   if (!account || !['pending_review', 'pending_activation', 'active'].includes(account.status)) throw new AppError('Cadastro ou acesso não encontrado.', 404);
   const code = String(crypto.randomInt(10000000, 100000000));
+  account.sessionVersion = (account.sessionVersion || 0) + 1;
   account.status = 'pending_activation';
   account.activationCodeHash = code;
   account.activationCodeExpiresAt = new Date(Date.now() + 30 * 60 * 1000);
@@ -211,6 +214,40 @@ exports.staffRejectEnrollment = asyncHandler(async (req, res) => {
   res.json({ success: true, message: 'Cadastro recusado.' });
 });
 
+exports.staffBlockEnrollment = asyncHandler(async (req, res) => {
+  const account = await SchoolPortalAccount.findById(req.params.id).populate('school', 'name inep municipio');
+  if (!account || !['pending_review', 'pending_activation', 'active'].includes(account.status)) throw new AppError('Cadastro não encontrado ou não pode ser bloqueado.', 404);
+  account.blockedFromStatus = account.status;
+  account.status = 'blocked';
+  account.sessionVersion = (account.sessionVersion || 0) + 1;
+  account.activationCodeHash = '';
+  account.activationCodeExpiresAt = null;
+  account.activationAttempts = 0;
+  account.reviewedBy = req.user._id;
+  account.reviewedAt = new Date();
+  await account.save();
+  res.json({ success: true, message: 'Acesso escolar bloqueado. As sessões atuais foram encerradas.', account: publicAccount(account) });
+});
+
+exports.staffUnblockEnrollment = asyncHandler(async (req, res) => {
+  const account = await SchoolPortalAccount.findById(req.params.id).populate('school', 'name inep municipio');
+  if (!account || account.status !== 'blocked') throw new AppError('Cadastro bloqueado não encontrado.', 404);
+  account.status = account.blockedFromStatus || 'pending_review';
+  account.blockedFromStatus = null;
+  account.sessionVersion = (account.sessionVersion || 0) + 1;
+  account.reviewedBy = req.user._id;
+  account.reviewedAt = new Date();
+  await account.save();
+  res.json({ success: true, message: 'Acesso desbloqueado. O responsável precisará entrar novamente.', account: publicAccount(account) });
+});
+
+exports.staffDeleteEnrollment = asyncHandler(async (req, res) => {
+  const account = await SchoolPortalAccount.findById(req.params.id);
+  if (!account) throw new AppError('Cadastro não encontrado.', 404);
+  await SchoolPortalAccount.deleteOne({ _id: account._id });
+  res.json({ success: true, message: 'Cadastro de acesso removido. O histórico dos chamados da escola foi preservado.' });
+});
+
 exports.staffTickets = asyncHandler(async (req, res) => {
   await backfillQueueTimes();
   const filter = {};
@@ -224,10 +261,61 @@ exports.staffTickets = asyncHandler(async (req, res) => {
 exports.staffTicketDetail = asyncHandler(async (req, res) => {
   const ticket = await SchoolSupportTicket.findById(req.params.id)
     .populate('school', 'name inep municipio')
-    .populate('assignedTo', 'name');
+    .populate('assignedTo', 'name')
+    .populate('archivedBy', 'name');
   if (!ticket) throw new AppError('Chamado não encontrado.', 404);
   ensureStaffTicketAccess(ticket, req.user);
   res.json({ success: true, ticket: safeTicket(ticket) });
+});
+
+exports.staffArchiveTicket = asyncHandler(async (req, res) => {
+  const ticket = await SchoolSupportTicket.findById(req.params.id).populate('school', 'name inep municipio');
+  if (!ticket || ticket.archivedAt) throw new AppError('Chamado não encontrado na fila ativa.', 404);
+  ensureStaffTicketAccess(ticket, req.user);
+  ticket.archivedAt = new Date();
+  ticket.archivedBy = req.user._id;
+  await ticket.save();
+  supportEvents.publishToStaff({ type: 'ticket.archived', ticketId: ticket._id, number: ticket.number, status: ticket.status, assignedTo: ticket.assignedTo, reason: 'staff-archive' });
+  res.json({ success: true, message: 'Chamado movido para excluídos.', ticket: safeTicket(ticket) });
+});
+
+exports.staffArchivedTickets = asyncHandler(async (_req, res) => {
+  const items = await SchoolSupportTicket.find({ archivedAt: { $ne: null } })
+    .populate('school', 'name inep municipio')
+    .populate('assignedTo', 'name')
+    .populate('archivedBy', 'name')
+    .sort({ archivedAt: -1 }).limit(500).lean();
+  res.json({ success: true, items: items.map(safeTicket) });
+});
+
+exports.staffRestoreTicket = asyncHandler(async (req, res) => {
+  const ticket = await SchoolSupportTicket.findById(req.params.id).populate('school', 'name inep municipio');
+  if (!ticket || !ticket.archivedAt) throw new AppError('Chamado não encontrado em excluídos.', 404);
+  ticket.archivedAt = null;
+  ticket.archivedBy = null;
+  if (ticket.status === 'aberto') ticket.queueEnteredAt = new Date();
+  await ticket.save();
+  await ticket.populate('assignedTo', 'name');
+  supportEvents.publishToStaff({ type: 'ticket.restored', ticketId: ticket._id, number: ticket.number, status: ticket.status, assignedTo: ticket.assignedTo, reason: 'admin-restore' });
+  res.json({ success: true, message: 'Chamado restaurado.', ticket: safeTicket(ticket) });
+});
+
+exports.staffPermanentlyDeleteTicket = asyncHandler(async (req, res) => {
+  const ticket = await SchoolSupportTicket.findById(req.params.id);
+  if (!ticket || !ticket.archivedAt) throw new AppError('Somente chamados em excluídos podem ser apagados permanentemente.', 404);
+  const privateRoot = `${path.resolve(PRIVATE_UPLOAD_DIR)}${path.sep}`;
+  for (const attachment of ticket.attachments || []) {
+    if (attachment.storage !== 'local' || !attachment.path) continue;
+    const resolved = path.resolve(attachment.path);
+    if (resolved.startsWith(privateRoot) && fs.existsSync(resolved)) {
+      try { fs.unlinkSync(resolved); }
+      catch (error) { if (error.code !== 'ENOENT') throw error; }
+    }
+  }
+  const event = { type: 'ticket.permanently_deleted', ticketId: ticket._id, number: ticket.number, status: ticket.status, assignedTo: ticket.assignedTo, reason: 'admin-permanent-delete' };
+  await SchoolSupportTicket.deleteOne({ _id: ticket._id, archivedAt: { $ne: null } });
+  supportEvents.publishToStaff(event);
+  res.json({ success: true, message: 'Chamado e seus anexos locais foram apagados permanentemente.' });
 });
 
 exports.staffAddMessage = asyncHandler(async (req, res) => {
@@ -236,6 +324,7 @@ exports.staffAddMessage = asyncHandler(async (req, res) => {
   const ticket = await SchoolSupportTicket.findById(req.params.id).populate('school', 'name inep municipio');
   if (!ticket) throw new AppError('Chamado não encontrado.', 404);
   ensureStaffTicketAccess(ticket, req.user);
+  if (ticket.archivedAt) throw new AppError('Restaure o chamado antes de enviar uma resposta.', 409);
   const author = await User.findById(req.user._id).select('name');
   ticket.messages.push({ authorType: 'staff', authorName: author?.name || 'Equipe de atendimento', staffUser: req.user._id, text });
   ticket.lastStaffReplyAt = new Date();
@@ -251,6 +340,7 @@ exports.staffUpdateStatus = asyncHandler(async (req, res) => {
   let ticket = await SchoolSupportTicket.findById(req.params.id).populate('school', 'name inep municipio');
   if (!ticket) throw new AppError('Chamado não encontrado.', 404);
   ensureStaffTicketAccess(ticket, req.user);
+  if (ticket.archivedAt) throw new AppError('Restaure o chamado antes de alterar sua situação.', 409);
 
   // A transição de aberto para em atendimento é uma reivindicação atômica:
   // somente um profissional consegue assumir se dois clicarem ao mesmo tempo.
@@ -282,6 +372,7 @@ exports.staffUpdateStatus = asyncHandler(async (req, res) => {
 async function findAuthorizedAttachment(req) {
   const filter = { _id: req.params.id };
   if (req.schoolAccount) filter.school = req.schoolAccount.school._id;
+  if (req.schoolAccount) filter.archivedAt = null;
   const ticket = await SchoolSupportTicket.findOne(filter);
   if (!ticket) throw new AppError('Chamado não encontrado.', 404);
   if (req.user) ensureStaffTicketAccess(ticket, req.user);
@@ -292,7 +383,7 @@ async function findAuthorizedAttachment(req) {
 
 exports.addAttachment = asyncHandler(async (req, res) => {
   if (!req.file || !SAFE_FILE_TYPES.has(req.file.mimetype)) throw new AppError('Envie imagem JPG, PNG, WEBP ou PDF.', 400);
-  const filter = { _id: req.params.id };
+  const filter = { _id: req.params.id, archivedAt: null };
   if (req.schoolAccount) filter.school = req.schoolAccount.school._id;
   const ticket = await SchoolSupportTicket.findOne(filter);
   if (!ticket) throw new AppError('Chamado não encontrado.', 404);

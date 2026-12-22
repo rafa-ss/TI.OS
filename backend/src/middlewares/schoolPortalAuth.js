@@ -12,6 +12,7 @@ async function authenticateSchoolPortal(req, _res, next) {
     if (decoded.type !== 'school_portal' || decoded.aud !== 'school-support') throw new AppError('Token inválido para este portal.', 401);
     const account = await SchoolPortalAccount.findById(decoded.sub).populate('school', 'name inep municipio situacao');
     if (!account || account.status !== 'active') throw new AppError('Acesso escolar inativo.', 401);
+    if (decoded.ver !== undefined && decoded.ver !== (account.sessionVersion || 0)) throw new AppError('Sessão encerrada. Entre novamente.', 401);
     req.schoolAccount = account;
     next();
   } catch (error) {

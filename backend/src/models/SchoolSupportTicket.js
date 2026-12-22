@@ -25,6 +25,8 @@ const ticketSchema = new mongoose.Schema({
   queueEnteredAt: { type: Date, default: Date.now, index: true },
   status: { type: String, enum: ['aberto', 'em_atendimento', 'aguardando_escola', 'resolvido'], default: 'aberto', index: true },
   assignedTo: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },
+  archivedAt: { type: Date, default: null, index: true },
+  archivedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   messages: { type: [messageSchema], default: [] },
   attachments: { type: [attachmentSchema], default: [] },
   lastSchoolReplyAt: { type: Date, default: null },

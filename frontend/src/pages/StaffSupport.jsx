@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
-  ArrowDownWideNarrow, BarChart3, CalendarDays, Check, CheckCircle2, ChevronRight,
-  Clock3, Copy, ExternalLink, FileText, Inbox, Link2, MessageCircle, Paperclip,
-  RefreshCw, Send, ShieldCheck, UserCheck, X,
+  Archive, ArrowDownWideNarrow, BarChart3, CalendarDays, Check, CheckCircle2,
+  ChevronRight, Clock3, Copy, FileText, Inbox, Link2, MessageCircle, Paperclip,
+  LockKeyhole, RefreshCw, RotateCcw, Send, ShieldCheck, Trash2, UnlockKeyhole, UserCheck, X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../services/api';
+import { useAuth } from '../context/AuthContext';
 
 const COLUMNS = [
   { key: 'aberto', title: 'Em aberto', hint: 'Aguardando atendimento', icon: Inbox, color: 'amber' },
@@ -32,11 +33,14 @@ const getQueueDate = (ticket) => new Date(ticket.queueEnteredAt || ticket.create
 export default function StaffSupport() {
   const { ticketId } = useParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'admin';
   const ticketIdRef = useRef(ticketId);
   ticketIdRef.current = ticketId;
   const [tab, setTab] = useState('tickets');
   const [enrollments, setEnrollments] = useState([]);
   const [tickets, setTickets] = useState([]);
+  const [archivedTickets, setArchivedTickets] = useState([]);
   const [selected, setSelected] = useState(null);
   const [reply, setReply] = useState('');
   const [busy, setBusy] = useState(false);
@@ -48,15 +52,15 @@ export default function StaffSupport() {
   const loadRef = useRef(null);
 
   const load = useCallback(async () => {
-    const [enrollmentResponse, ticketResponse] = await Promise.all([
-      api.get('/school-support/staff/enrollments'),
-      api.get('/school-support/staff/tickets'),
-    ]);
+    const requests = [api.get('/school-support/staff/enrollments'), api.get('/school-support/staff/tickets')];
+    if (isAdmin) requests.push(api.get('/school-support/staff/archived-tickets'));
+    const [enrollmentResponse, ticketResponse, archivedResponse] = await Promise.all(requests);
     const nextTickets = ticketResponse.data.items || [];
     setEnrollments(enrollmentResponse.data.items || []);
     setTickets(nextTickets);
+    setArchivedTickets(archivedResponse?.data.items || []);
     setSelected((previous) => previous ? nextTickets.find((item) => item._id === previous._id) || null : null);
-  }, []);
+  }, [isAdmin]);
   loadRef.current = load;
 
   useEffect(() => {
@@ -113,6 +117,10 @@ export default function StaffSupport() {
                   toast('Este chamado foi assumido por outro profissional.');
                   navigate('/atendimento-gestorweb', { replace: true });
                 }
+                if (['ticket.archived', 'ticket.permanently_deleted'].includes(event.type) && event.ticketId === ticketIdRef.current) {
+                  toast(event.type === 'ticket.archived' ? 'Este chamado foi movido para excluídos.' : 'Este chamado foi apagado permanentemente.');
+                  navigate('/atendimento-gestorweb', { replace: true });
+                }
                 if (event.type?.startsWith('ticket.')) loadRef.current?.().catch(() => {});
               } catch { /* Ignore malformed event frames and keep the stream alive. */ }
             }
@@ -138,7 +146,24 @@ export default function StaffSupport() {
 
   async function approve(item) {
     setBusy(true);
-    try { const { data } = await api.post(`/school-support/staff/enrollments/${item._id}/approve`); setActivation(data); await load(); }
+    try {
+      const { data } = await api.post(`/school-support/staff/enrollments/${item._id}/approve`);
+      const digits = String(data.phone || '').replace(/\D/g, '');
+      const whatsappPhone = digits.startsWith('55') ? digits : `55${digits}`;
+      const portalUrl = import.meta.env.VITE_SCHOOL_PORTAL_URL?.trim() || `${window.location.origin}/portal-escolas`;
+      const message = [
+        `Olá, ${data.account.fullName}!`,
+        `O cadastro de acesso da escola ${data.account.school?.name || ''} (INEP ${data.account.inep}) foi conferido pela equipe.`,
+        `Seu código de ativação é: ${data.code}`,
+        `O código é de uso único e expira em ${data.expiresInMinutes} minutos.`,
+        `Acesse ${portalUrl}, escolha “Ativar acesso” e informe o INEP e o código para criar sua senha pessoal.`,
+        'Por segurança, não compartilhe este código com outras pessoas.',
+      ].join('\n');
+      const whatsappUrl = new URL(`https://wa.me/${whatsappPhone}`);
+      whatsappUrl.searchParams.set('text', message);
+      setActivation({ ...data, whatsappUrl: whatsappUrl.toString(), message });
+      await load();
+    }
     catch (err) { toast.error(errorMessage(err, 'Não foi possível aprovar o cadastro.')); }
     finally { setBusy(false); }
   }
@@ -149,9 +174,36 @@ export default function StaffSupport() {
     catch (err) { toast.error(errorMessage(err, 'Não foi possível recusar o cadastro.')); }
     finally { setBusy(false); }
   }
-  async function copyActivation() {
-    try { await navigator.clipboard.writeText(activation.code); toast.success('Código copiado. Envie pelo WhatsApp conferido.'); }
-    catch { window.prompt('Copie o código de ativação:', activation.code); }
+  async function toggleEnrollmentBlock(item) {
+    if (!isAdmin) return;
+    const blocking = item.status !== 'blocked';
+    const prompt = blocking
+      ? `Bloquear o acesso da escola ${item.school?.name || item.inep}? A sessão atual será encerrada.`
+      : `Desbloquear o acesso da escola ${item.school?.name || item.inep}?`;
+    if (!window.confirm(prompt)) return;
+    setBusy(true);
+    try {
+      await api.post(`/school-support/staff/enrollments/${item._id}/${blocking ? 'block' : 'unblock'}`);
+      await load();
+      toast.success(blocking ? 'Acesso escolar bloqueado.' : 'Acesso escolar desbloqueado.');
+    } catch (err) { toast.error(errorMessage(err, 'Não foi possível atualizar o bloqueio do acesso.')); }
+    finally { setBusy(false); }
+  }
+  async function deleteEnrollment(item) {
+    if (!isAdmin) return;
+    const confirmText = `Excluir o cadastro de ${item.school?.name || item.inep} (${item.inep})? O acesso será removido, mas os chamados e seus históricos serão preservados.`;
+    if (!window.confirm(confirmText)) return;
+    setBusy(true);
+    try {
+      await api.delete(`/school-support/staff/enrollments/${item._id}`);
+      await load();
+      toast.success('Cadastro de acesso excluído; histórico dos chamados preservado.');
+    } catch (err) { toast.error(errorMessage(err, 'Não foi possível excluir o cadastro.')); }
+    finally { setBusy(false); }
+  }
+  async function copyActivationMessage() {
+    try { await navigator.clipboard.writeText(activation.message); toast.success('Mensagem de ativação copiada.'); }
+    catch { window.prompt('Copie a mensagem para enviar ao responsável:', activation.message); }
   }
   async function copySchoolPortalLink() {
     const portalUrl = import.meta.env.VITE_SCHOOL_PORTAL_URL?.trim() || `${window.location.origin}/portal-escolas`;
@@ -171,6 +223,32 @@ export default function StaffSupport() {
     }
     finally { setBusy(false); }
   }
+  async function archiveTicket(ticket) {
+    if (!window.confirm(`Mover o chamado ${ticket.number} para Excluídos? Ele poderá ser restaurado por um administrador.`)) return;
+    setBusy(true);
+    try {
+      await api.post(`/school-support/staff/tickets/${ticket._id}/archive`);
+      if (ticketId === ticket._id) navigate('/atendimento-gestorweb');
+      await load();
+      toast.success('Chamado movido para Excluídos.');
+    } catch (err) { toast.error(errorMessage(err, 'Não foi possível mover o chamado para Excluídos.')); }
+    finally { setBusy(false); }
+  }
+  async function restoreTicket(ticket) {
+    setBusy(true);
+    try { await api.post(`/school-support/staff/tickets/${ticket._id}/restore`); await load(); toast.success('Chamado restaurado para a fila.'); }
+    catch (err) { toast.error(errorMessage(err, 'Não foi possível restaurar o chamado.')); }
+    finally { setBusy(false); }
+  }
+  async function permanentlyDeleteTicket(ticket) {
+    const confirmed = window.confirm(`APAGAR PERMANENTEMENTE o chamado ${ticket.number}? Mensagens e anexos locais serão removidos e não poderão ser recuperados.`);
+    if (!confirmed) return;
+    setBusy(true);
+    try { await api.delete(`/school-support/staff/tickets/${ticket._id}/permanent`); await load(); toast.success('Chamado apagado permanentemente.'); }
+    catch (err) { toast.error(errorMessage(err, 'Não foi possível apagar o chamado.')); }
+    finally { setBusy(false); }
+  }
+
   async function sendReply(event) {
     event.preventDefault(); if (!selected || !reply.trim()) return;
     setBusy(true);
@@ -221,6 +299,7 @@ export default function StaffSupport() {
     onClose={() => { setReply(''); navigate('/atendimento-gestorweb'); }}
     onStatus={(status) => selected && changeStatus(selected, status)}
     onReply={sendReply} onAttachment={openAttachment}
+    onArchive={() => selected && archiveTicket(selected)}
   />;
 
   return <div className="space-y-5">
@@ -236,6 +315,7 @@ export default function StaffSupport() {
     <nav className="flex flex-wrap gap-2" aria-label="Seções de atendimento">
       <TabButton active={tab === 'tickets'} onClick={() => setTab('tickets')} icon={Inbox} label="Fila de chamados" count={tickets.length}/>
       <TabButton active={tab === 'enrollments'} onClick={() => setTab('enrollments')} icon={UserCheck} label="Cadastros pendentes" count={pendingCount}/>
+      {isAdmin && <TabButton active={tab === 'archive'} onClick={() => setTab('archive')} icon={Archive} label="Excluídos" count={archivedTickets.length}/>}
     </nav>
 
     {tab === 'tickets' && <>
@@ -249,14 +329,20 @@ export default function StaffSupport() {
           return <section key={column.key} className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-slate-50/80 dark:border-slate-800 dark:bg-slate-900/70">
             <header className="flex items-center justify-between gap-2 border-b border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"><div className="flex items-center gap-2"><span className={`grid h-8 w-8 place-items-center rounded-lg ${column.color === 'amber' ? 'bg-amber-100 text-amber-800' : column.color === 'blue' ? 'bg-blue-100 text-blue-800' : 'bg-emerald-100 text-emerald-800'}`}><Icon size={16}/></span><div><h2 className="text-sm font-bold">{column.title}</h2><p className="text-[10px] text-slate-500">{column.hint}</p></div></div><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-200">{items.length}</span></header>
             <div className="max-h-[68vh] min-h-32 space-y-3 overflow-y-auto p-3">
-              {items.length ? items.map((ticket, index) => <TicketCard key={ticket._id} ticket={ticket} next={column.key === 'aberto' && index === 0} onOpen={() => { setSelected(ticket); navigate(`/atendimento-gestorweb/chamados/${ticket._id}`); }} onStart={() => changeStatus(ticket, 'em_atendimento')}/>) : <div className="rounded-xl border border-dashed border-slate-300 bg-white/70 px-4 py-8 text-center text-xs text-slate-500 dark:border-slate-700 dark:bg-slate-900/50">{column.key === 'aberto' ? 'Nenhum chamado aguardando.' : column.key === 'em_andamento' ? 'Nenhum atendimento em andamento.' : 'Ainda não há chamados resolvidos.'}</div>}
+              {items.length ? items.map((ticket, index) => <TicketCard key={ticket._id} ticket={ticket} next={column.key === 'aberto' && index === 0} onOpen={() => { setSelected(ticket); navigate(`/atendimento-gestorweb/chamados/${ticket._id}`); }} onStart={() => changeStatus(ticket, 'em_atendimento')} onArchive={() => archiveTicket(ticket)} busy={busy}/>) : <div className="rounded-xl border border-dashed border-slate-300 bg-white/70 px-4 py-8 text-center text-xs text-slate-500 dark:border-slate-700 dark:bg-slate-900/50">{column.key === 'aberto' ? 'Nenhum chamado aguardando.' : column.key === 'em_andamento' ? 'Nenhum atendimento em andamento.' : 'Ainda não há chamados resolvidos.'}</div>}
             </div>
           </section>;
         })}
       </div>
     </>}
 
-    {tab === 'enrollments' && <div className="space-y-3">{enrollments.filter((item) => item.status !== 'rejected').length ? enrollments.filter((item) => item.status !== 'rejected').map((item) => <article key={item._id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-5"><div className="flex flex-wrap items-start justify-between gap-3"><div><div className="flex flex-wrap items-center gap-2"><h2 className="font-bold text-slate-900 dark:text-white">{item.school?.name || 'Escola'}</h2><span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-bold dark:bg-slate-800">INEP {item.inep}</span><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${item.status === 'pending_review' ? 'bg-amber-100 text-amber-800' : item.status === 'active' ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800'}`}>{item.status === 'pending_review' ? 'Aguardando análise' : item.status === 'active' ? 'Acesso ativo' : 'Aguardando ativação'}</span></div><p className="mt-2 text-sm font-semibold text-slate-800 dark:text-slate-200">{item.fullName}{item.position ? ` · ${item.position}` : ''}</p><p className="mt-1 text-xs text-slate-500">WhatsApp: {item.phone} · Solicitado {stamp(item.createdAt)}</p>{item.status === 'pending_activation' && <p className="mt-2 text-xs text-blue-700 dark:text-blue-300">Código emitido anteriormente expira {stamp(item.activationCodeExpiresAt)}. Gere outro se necessário.</p>}</div><div className="flex gap-2">{item.status === 'pending_review' ? <><button disabled={busy} onClick={() => approve(item)} className="btn-primary"><Check size={15}/> Conferi e gerar código</button><button disabled={busy} onClick={() => reject(item)} className="btn-ghost text-rose-600"><X size={15}/> Recusar</button></> : <button disabled={busy} onClick={() => approve(item)} className="btn-secondary"><RefreshCw size={14}/>{item.status === 'active' ? 'Redefinir acesso' : 'Gerar novo código'}</button>}</div></div></article>) : <Empty title="Nenhum cadastro pendente" text="Novas solicitações de acesso das escolas aparecerão aqui."/>}</div>}
+    {tab === 'enrollments' && <div className="space-y-3">{enrollments.filter((item) => item.status !== 'rejected').length ? enrollments.filter((item) => item.status !== 'rejected').map((item) => {
+      const statusLabel = item.status === 'pending_review' ? 'Aguardando análise' : item.status === 'pending_activation' ? 'Aguardando ativação' : item.status === 'active' ? 'Acesso ativo' : 'Acesso bloqueado';
+      const statusClass = item.status === 'pending_review' ? 'bg-amber-100 text-amber-800' : item.status === 'active' ? 'bg-emerald-100 text-emerald-800' : item.status === 'blocked' ? 'bg-rose-100 text-rose-800' : 'bg-blue-100 text-blue-800';
+      return <article key={item._id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-5"><div className="flex flex-wrap items-start justify-between gap-3"><div><div className="flex flex-wrap items-center gap-2"><h2 className="font-bold text-slate-900 dark:text-white">{item.school?.name || 'Escola'}</h2><span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-bold dark:bg-slate-800">INEP {item.inep}</span><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${statusClass}`}>{statusLabel}</span></div><p className="mt-2 text-sm font-semibold text-slate-800 dark:text-slate-200">{item.fullName}{item.position ? ` · ${item.position}` : ''}</p><p className="mt-1 text-xs text-slate-500">WhatsApp: {item.phone} · Solicitado {stamp(item.createdAt)}</p>{item.status === 'pending_activation' && <p className="mt-2 text-xs text-blue-700 dark:text-blue-300">Código emitido anteriormente expira {stamp(item.activationCodeExpiresAt)}. Gere outro se necessário.</p>}{item.status === 'blocked' && <p className="mt-2 text-xs text-rose-700 dark:text-rose-300">Acesso bloqueado pela equipe. O responsável não consegue entrar nem ativar a conta.</p>}</div><div className="flex flex-wrap gap-2">{item.status === 'blocked' ? null : item.status === 'pending_review' ? <><button disabled={busy} onClick={() => approve(item)} className="btn-primary"><Check size={15}/> Conferi e gerar código</button><button disabled={busy} onClick={() => reject(item)} className="btn-ghost text-rose-600"><X size={15}/> Recusar</button></> : <button disabled={busy} onClick={() => approve(item)} className="btn-secondary"><RefreshCw size={14}/>{item.status === 'active' ? 'Redefinir acesso' : 'Gerar novo código'}</button>}{isAdmin && <><button disabled={busy} onClick={() => toggleEnrollmentBlock(item)} className={item.status === 'blocked' ? 'btn-secondary' : 'btn-ghost text-rose-700 dark:text-rose-300'}>{item.status === 'blocked' ? <><UnlockKeyhole size={15}/> Desbloquear</> : <><LockKeyhole size={15}/> Bloquear acesso</>}</button><button disabled={busy} onClick={() => deleteEnrollment(item)} className="btn-ghost text-rose-700 dark:text-rose-300"><Trash2 size={15}/> Excluir cadastro</button></>}</div></div></article>;
+    }) : <Empty title="Nenhum cadastro escolar" text="Novas solicitações de acesso das escolas aparecerão aqui."/>}</div>}
+
+    {tab === 'archive' && isAdmin && <section className="space-y-4"><div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100"><b>Chamados excluídos ficam guardados.</b> Somente administradores podem restaurá-los ou apagar definitivamente o histórico e os anexos locais.</div>{archivedTickets.length ? archivedTickets.map((ticket) => <article key={ticket._id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-5"><div className="flex flex-wrap items-start justify-between gap-4"><button onClick={() => navigate(`/atendimento-gestorweb/chamados/${ticket._id}`)} className="min-w-0 flex-1 text-left"><span className="font-mono text-[10px] font-bold text-blue-700 dark:text-blue-300">{ticket.number}</span><h2 className="mt-1 truncate text-sm font-bold text-slate-900 dark:text-white">{ticket.subject}</h2><p className="mt-1 text-xs text-slate-600 dark:text-slate-300">{ticket.school?.name} · INEP {ticket.school?.inep}</p><p className="mt-1 text-[10px] text-slate-500">Movido para excluídos {stamp(ticket.archivedAt)}{ticket.archivedBy?.name ? ` por ${ticket.archivedBy.name}` : ''}</p></button><div className="flex flex-wrap gap-2"><button disabled={busy} onClick={() => navigate(`/atendimento-gestorweb/chamados/${ticket._id}`)} className="btn-secondary">Ver histórico</button><button disabled={busy} onClick={() => restoreTicket(ticket)} className="btn-secondary"><RotateCcw size={15}/> Restaurar</button><button disabled={busy} onClick={() => permanentlyDeleteTicket(ticket)} className="btn-danger"><Trash2 size={15}/> Apagar definitivamente</button></div></div></article>) : <Empty title="Nenhum chamado excluído" text="Quando um técnico mover um chamado para Excluídos, ele ficará guardado aqui para revisão do administrador."/>}</section>}
 
     {tab === 'reports' && <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-bold">Relatório de atendimento</h2><p className="mt-1 text-xs text-slate-500">Chamados recebidos por período, situação e escola.</p></div><button disabled={!report} onClick={exportReport} className="btn-secondary"><FileText size={15}/> Exportar CSV</button></div>
@@ -264,26 +350,27 @@ export default function StaffSupport() {
       {report ? <><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5"><Metric label="Total recebido" value={report.total}/><Metric label="Em aberto" value={report.byStatus.aberto}/><Metric label="Em andamento" value={report.byStatus.em_atendimento + report.byStatus.aguardando_escola}/><Metric label="Resolvido" value={report.byStatus.resolvido}/><Metric label="Média até resolução" value={`${report.averageResolutionHours} h`}/></div><div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800"><div className="border-b border-slate-200 p-4 dark:border-slate-800"><h3 className="text-sm font-bold">Chamados por escola</h3><p className="mt-1 text-xs text-slate-500">Até 20 escolas com mais solicitações no período.</p></div>{report.bySchool.length ? <div className="overflow-x-auto"><table className="table-modern"><thead><tr><th>Escola</th><th>INEP</th><th>Chamados</th></tr></thead><tbody>{report.bySchool.map((item) => <tr key={item.inep || item.school}><td>{item.school || 'Escola não identificada'}</td><td>{item.inep || '—'}</td><td>{item.count}</td></tr>)}</tbody></table></div> : <p className="p-5 text-sm text-slate-500">Nenhum chamado no período escolhido.</p>}</div></> : <div className="py-10 text-center text-sm text-slate-500">{busy ? 'Carregando relatório...' : 'Selecione o período e gere o relatório.'}</div>}
     </section>}
 
-    {activation && <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/50 p-4" role="dialog" aria-modal="true"><section className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"><div className="mb-4 grid h-11 w-11 place-items-center rounded-xl bg-emerald-100 text-emerald-700"><MessageCircle size={20}/></div><h2 className="text-lg font-bold">Cadastro conferido</h2><p className="mt-2 text-sm leading-6 text-slate-600">Envie este código ao WhatsApp confirmado do responsável. O código é de uso único e expira em 30 minutos.</p><p className="mt-3 text-xs text-slate-500">Escola: <b>{activation.account.school?.name}</b> · {activation.phone}</p><div className="my-5 flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 p-4"><span className="font-mono text-2xl font-extrabold tracking-[.3em] text-blue-800">{activation.code}</span><button onClick={copyActivation} className="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-3 py-2 text-xs font-bold text-white"><Copy size={14}/> Copiar</button></div><p className="mb-4 text-[11px] text-slate-500">O código é exibido somente agora. Se fechar sem copiar, gere outro código na lista.</p><button onClick={() => setActivation(null)} className="w-full rounded-lg border border-slate-200 py-2.5 text-sm font-semibold">Fechar</button></section></div>}
+    {activation && <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/50 p-4" role="dialog" aria-modal="true" aria-labelledby="activation-send-title"><section className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl dark:bg-slate-900"><div className="mb-4 grid h-11 w-11 place-items-center rounded-xl bg-emerald-100 text-emerald-700"><MessageCircle size={20}/></div><h2 id="activation-send-title" className="text-lg font-bold">Cadastro conferido — código pronto</h2><p className="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-300">A mensagem será aberta no WhatsApp já preenchida. Confira o destinatário e toque em <b>Enviar</b> no WhatsApp; o sistema não consegue confirmar se a mensagem foi enviada.</p><div className="my-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs dark:border-slate-700 dark:bg-slate-800"><p><b>Escola:</b> {activation.account.school?.name} · INEP {activation.account.inep}</p><p className="mt-1"><b>Responsável:</b> {activation.account.fullName}</p><p className="mt-1"><b>WhatsApp:</b> {activation.phone}</p><p className="mt-2 text-amber-800 dark:text-amber-300">O código expira em {activation.expiresInMinutes} minutos e só pode ser usado uma vez.</p></div><div className="flex flex-wrap gap-2"><a href={activation.whatsappUrl} target="_blank" rel="noopener noreferrer" onClick={() => toast('Confira o número e envie a mensagem pelo WhatsApp.', { icon: '💬' })} className="btn-primary flex-1 justify-center"><MessageCircle size={16}/> Abrir WhatsApp e enviar</a><button onClick={copyActivationMessage} className="btn-secondary"><Copy size={15}/> Copiar mensagem</button></div><p className="mt-3 text-[11px] leading-5 text-slate-500">Se o WhatsApp não abrir, copie a mensagem e cole na conversa do número confirmado. O código não é mostrado nesta tela.</p><button onClick={() => setActivation(null)} className="mt-4 w-full rounded-lg border border-slate-200 py-2.5 text-sm font-semibold dark:border-slate-700">Fechar</button></section></div>}
   </div>;
 }
 
-function TicketCard({ ticket, next, onOpen, onStart }) {
+function TicketCard({ ticket, next, onOpen, onStart, onArchive, busy }) {
   return <article className={`rounded-xl border bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:bg-slate-950/40 ${next ? 'border-amber-400 ring-2 ring-amber-200 dark:ring-amber-900/50' : 'border-slate-200 dark:border-slate-700'}`}>
     <button onClick={onOpen} className="block w-full text-left"><div className="flex items-start justify-between gap-2"><span className="font-mono text-[10px] font-bold text-blue-700 dark:text-blue-300">{ticket.number}</span>{next ? <span className="rounded-full bg-amber-100 px-2 py-1 text-[9px] font-extrabold uppercase tracking-wide text-amber-900">Próximo atendimento</span> : <span className={`rounded-full px-2 py-1 text-[9px] font-bold ${STATUS_STYLE[ticket.status]}`}>{STATUS_LABELS[ticket.status]}</span>}</div><h3 className="mt-2 line-clamp-2 text-sm font-bold text-slate-900 dark:text-white">{ticket.subject}</h3><p className="mt-2 truncate text-xs font-medium text-slate-700 dark:text-slate-200">{ticket.school?.name || 'Escola'} <span className="text-slate-400">· INEP {ticket.school?.inep || '—'}</span></p><p className="mt-2 flex items-center gap-1.5 text-[10px] text-slate-500"><Clock3 size={12}/> Chegou {stamp(ticket.createdAt)}</p><p className="mt-1 truncate text-[10px] text-slate-500">{ticket.module}{ticket.assignedTo?.name ? ` · ${ticket.assignedTo.name}` : ''}</p>{ticket.status === 'aguardando_escola' && <p className="mt-2 rounded-lg bg-violet-50 px-2.5 py-1.5 text-[10px] font-semibold text-violet-800 dark:bg-violet-950/40 dark:text-violet-200">Aguardando resposta da escola</p>}</button>
-    <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3 dark:border-slate-800"><button onClick={onOpen} className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 dark:text-blue-300">Ver conversa <ChevronRight size={14}/></button>{next && <button onClick={onStart} className="rounded-lg bg-blue-700 px-2.5 py-1.5 text-[10px] font-bold text-white hover:bg-blue-800">Iniciar atendimento</button>}</div>
+    <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-slate-800"><button onClick={onOpen} className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 dark:text-blue-300">Ver chamado <ChevronRight size={14}/></button><div className="flex items-center gap-2"><button title="Mover para excluídos" aria-label={`Mover ${ticket.number} para excluídos`} disabled={busy} onClick={onArchive} className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2 py-1.5 text-[10px] font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50 dark:border-rose-900 dark:text-rose-300 dark:hover:bg-rose-950/30"><Archive size={13}/> Excluir</button>{next && <button onClick={onStart} className="rounded-lg bg-blue-700 px-2.5 py-1.5 text-[10px] font-bold text-white hover:bg-blue-800">Iniciar atendimento</button>}</div></div>
   </article>;
 }
 
-function TicketDetailPage({ ticket, busy, reply, setReply, onClose, onStatus, onReply, onAttachment }) {
+function TicketDetailPage({ ticket, busy, reply, setReply, onClose, onStatus, onReply, onAttachment, onArchive }) {
   if (!ticket) return <div className="mx-auto grid min-h-[55vh] max-w-3xl place-items-center rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm dark:border-slate-800 dark:bg-slate-900"><div><div className="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-2 border-blue-700 border-t-transparent"/><p className="text-sm font-semibold">Carregando o atendimento...</p></div></div>;
 
   return <div className="mx-auto max-w-7xl space-y-5">
     <button onClick={onClose} className="inline-flex items-center gap-2 rounded-lg px-2 py-2 text-sm font-semibold text-blue-700 transition hover:bg-blue-50 dark:text-blue-300 dark:hover:bg-blue-950/30"><ChevronRight className="rotate-180" size={17}/> Voltar à fila de chamados</button>
     <header className="flex flex-wrap items-start justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
-      <div className="min-w-0"><div className="mb-2 flex flex-wrap items-center gap-2"><span className="font-mono text-xs font-bold text-blue-700 dark:text-blue-300">{ticket.number}</span><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${STATUS_STYLE[ticket.status]}`}>{STATUS_LABELS[ticket.status]}</span></div><h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-3xl">{ticket.subject}</h1><p className="mt-2 text-sm text-slate-600 dark:text-slate-300">{ticket.school?.name || 'Escola'} <span className="mx-1 text-slate-400">·</span> INEP {ticket.school?.inep || '—'}</p></div>
-      <div className="flex w-full items-center gap-2 sm:w-auto"><label className="sr-only" htmlFor="support-ticket-status">Situação do chamado</label><select id="support-ticket-status" className="input min-w-48" value={ticket.status} disabled={busy} onChange={(event) => onStatus(event.target.value)}><option value="aberto">Em aberto</option><option value="em_atendimento">Em andamento</option><option value="aguardando_escola">Aguardando resposta da escola</option><option value="resolvido">Resolvido</option></select></div>
+      <div className="min-w-0"><div className="mb-2 flex flex-wrap items-center gap-2"><span className="font-mono text-xs font-bold text-blue-700 dark:text-blue-300">{ticket.number}</span><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${ticket.archivedAt ? 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-100' : STATUS_STYLE[ticket.status]}`}>{ticket.archivedAt ? 'Excluído' : STATUS_LABELS[ticket.status]}</span></div><h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-3xl">{ticket.subject}</h1><p className="mt-2 text-sm text-slate-600 dark:text-slate-300">{ticket.school?.name || 'Escola'} <span className="mx-1 text-slate-400">·</span> INEP {ticket.school?.inep || '—'}</p></div>
+      <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto"><label className="sr-only" htmlFor="support-ticket-status">Situação do chamado</label><select id="support-ticket-status" className="input min-w-48" value={ticket.status} disabled={busy || Boolean(ticket.archivedAt)} onChange={(event) => onStatus(event.target.value)}><option value="aberto">Em aberto</option><option value="em_atendimento">Em andamento</option><option value="aguardando_escola">Aguardando resposta da escola</option><option value="resolvido">Resolvido</option></select>{!ticket.archivedAt && <button disabled={busy} onClick={onArchive} className="btn-secondary whitespace-nowrap"><Archive size={15}/> Mover para excluídos</button>}</div>
     </header>
+    {ticket.archivedAt && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100"><b>Este chamado está guardado em Excluídos.</b> O histórico e os anexos permanecem preservados; somente um administrador pode restaurar ou apagar permanentemente.</div>}
 
     <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
       <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
@@ -293,7 +380,7 @@ function TicketDetailPage({ ticket, busy, reply, setReply, onClose, onStatus, on
           return <div key={message._id} className={`flex ${fromStaff ? 'justify-end' : 'justify-start'}`}><article className={`w-full max-w-[92%] rounded-2xl border px-4 py-4 shadow-sm sm:max-w-[85%] sm:px-5 ${fromStaff ? 'border-blue-200 bg-blue-50 dark:border-blue-900 dark:bg-blue-950/40' : 'border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900'}`}><div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-black/[.06] pb-2.5 dark:border-white/[.08]"><div className="flex flex-wrap items-center gap-2"><b className="text-sm font-bold text-slate-900 dark:text-white">{message.authorName}</b>{fromStaff && <span className="rounded-md bg-blue-700 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-white">Equipe</span>}</div><time className="text-[11px] text-slate-500">{stamp(message.createdAt)}</time></div><p className="mt-3 whitespace-pre-wrap break-words text-sm leading-7 text-slate-700 dark:text-slate-200 sm:text-[15px]">{message.text}</p></article></div>;
         })}</div>
         {ticket.attachments?.length > 0 && <div className="border-t border-slate-100 px-5 py-4 dark:border-slate-800 sm:px-6"><h3 className="mb-3 text-xs font-bold uppercase tracking-wide text-slate-500">Anexos</h3><div className="flex flex-wrap gap-2">{ticket.attachments.map((file) => <button key={file._id} onClick={() => onAttachment(file)} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 transition hover:border-blue-300 hover:bg-blue-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"><Paperclip size={14}/>{file.name}</button>)}</div></div>}
-        <form onSubmit={onReply} className="sticky bottom-2 z-10 border-t border-slate-100 bg-white/95 p-4 shadow-[0_-8px_24px_rgba(15,23,42,.06)] backdrop-blur dark:border-slate-800 dark:bg-slate-900/95 sm:p-5"><label className="mb-2 block text-sm font-bold text-slate-800 dark:text-slate-100" htmlFor="support-reply">Responder à escola</label><textarea id="support-reply" className="input resize-y text-sm leading-6" rows={4} maxLength={5000} value={reply} onChange={(event) => setReply(event.target.value)} placeholder="Escreva uma resposta clara para a escola..." required/><div className="mt-3 flex flex-wrap items-center justify-between gap-3"><p className="text-[11px] text-slate-500">A resposta ficará registrada no histórico do chamado.</p><button disabled={busy || !reply.trim()} className="btn-primary px-5"><Send size={15}/>{busy ? 'Enviando...' : 'Enviar resposta'}</button></div></form>
+        {!ticket.archivedAt && <form onSubmit={onReply} className="sticky bottom-2 z-10 border-t border-slate-100 bg-white/95 p-4 shadow-[0_-8px_24px_rgba(15,23,42,.06)] backdrop-blur dark:border-slate-800 dark:bg-slate-900/95 sm:p-5"><label className="mb-2 block text-sm font-bold text-slate-800 dark:text-slate-100" htmlFor="support-reply">Responder à escola</label><textarea id="support-reply" className="input resize-y text-sm leading-6" rows={4} maxLength={5000} value={reply} onChange={(event) => setReply(event.target.value)} placeholder="Escreva uma resposta clara para a escola..." required/><div className="mt-3 flex flex-wrap items-center justify-between gap-3"><p className="text-[11px] text-slate-500">A resposta ficará registrada no histórico do chamado.</p><button disabled={busy || !reply.trim()} className="btn-primary px-5"><Send size={15}/>{busy ? 'Enviando...' : 'Enviar resposta'}</button></div></form>}
       </section>
 
       <aside className="space-y-4 xl:sticky xl:top-5">
