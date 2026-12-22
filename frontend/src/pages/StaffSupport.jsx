@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   Archive, ArrowDownWideNarrow, BarChart3, CalendarDays, Check, CheckCircle2,
   ChevronRight, Clock3, Copy, FileText, Inbox, Link2, MessageCircle, Paperclip,
@@ -33,11 +33,12 @@ const getQueueDate = (ticket) => new Date(ticket.queueEnteredAt || ticket.create
 export default function StaffSupport() {
   const { ticketId } = useParams();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { user } = useAuth();
   const isAdmin = ['admin', 'superadmin'].includes(user?.role);
   const ticketIdRef = useRef(ticketId);
   ticketIdRef.current = ticketId;
-  const [tab, setTab] = useState('tickets');
+  const [tab, setTab] = useState(() => ['tickets', 'enrollments'].includes(searchParams.get('tab')) ? searchParams.get('tab') : 'tickets');
   const [enrollments, setEnrollments] = useState([]);
   const [tickets, setTickets] = useState([]);
   const [archivedTickets, setArchivedTickets] = useState([]);

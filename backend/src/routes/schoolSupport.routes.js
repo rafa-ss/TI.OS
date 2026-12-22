@@ -26,6 +26,7 @@ router.get('/portal/tickets/:id/attachments/:fileId', ctrl.getAttachment);
 router.get('/staff/events', authenticate, authorize('admin', 'tecnico', 'atendente'), ctrl.staffEvents);
 router.get('/staff/archived-tickets', authenticate, authorize('admin'), ctrl.staffArchivedTickets);
 router.use('/staff', authenticate, authorize('admin', 'tecnico', 'atendente'));
+router.get('/staff/dashboard-notifications', ctrl.staffDashboardNotifications);
 router.get('/staff/enrollments', ctrl.staffEnrollments);
 router.get('/staff/reports', ctrl.staffReport);
 router.post('/staff/enrollments/:id/approve', ctrl.staffApproveEnrollment);

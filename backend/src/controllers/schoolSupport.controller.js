@@ -179,6 +179,23 @@ exports.schoolAddMessage = asyncHandler(async (req, res) => {
   res.json({ success: true, ticket: safeTicket(ticket) });
 });
 
+exports.staffDashboardNotifications = asyncHandler(async (req, res) => {
+  const visibleTickets = getStaffVisibilityFilter(req.user);
+  const [newTickets, schoolReplies, pendingEnrollments] = await Promise.all([
+    SchoolSupportTicket.countDocuments({ ...visibleTickets, status: 'aberto' }),
+    SchoolSupportTicket.countDocuments({
+      ...visibleTickets,
+      lastSchoolReplyAt: { $ne: null },
+      $or: [
+        { lastStaffReplyAt: null },
+        { $expr: { $gt: ['$lastSchoolReplyAt', '$lastStaffReplyAt'] } },
+      ],
+    }),
+    SchoolPortalAccount.countDocuments({ status: 'pending_review' }),
+  ]);
+  res.json({ success: true, notifications: { newTickets, schoolReplies, pendingEnrollments } });
+});
+
 exports.staffEnrollments = asyncHandler(async (_req, res) => {
   const items = await SchoolPortalAccount.find({ status: { $in: ['pending_review', 'pending_activation', 'active', 'blocked'] } })
     .populate('school', 'name inep municipio situacao')

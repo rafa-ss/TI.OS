@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   Activity, AlertTriangle, ArrowRight, Boxes, CalendarDays, CheckCircle2,
   ClipboardList, Loader2, Monitor, Package, RefreshCw,
-  TrendingUp, Wifi, School, Hash,
+  TrendingUp, Wifi, School, Hash, Headset, MessageCircle, UserCheck,
 } from 'lucide-react';
 import api from '../services/api';
 import { formatDate, typeLabel, STATUS_LABEL } from '../utils/format';
@@ -31,7 +31,7 @@ function greeting() {
 }
 
 export default function Dashboard() {
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -41,16 +41,21 @@ export default function Dashboard() {
   async function load(silent = false) {
     if (silent) setRefreshing(true); else setLoading(true);
     try {
-      const [nocResult, internetSummaryResult, internetListResult] = await Promise.allSettled([
+      const canSeeGestorWeb = hasPermission('support', 'access');
+      const [nocResult, internetSummaryResult, internetListResult, gestorNotificationsResult] = await Promise.allSettled([
         api.get('/dashboard/noc'),
         api.get('/internet/summary'),
         api.get('/internet/requests', { params: { page: 1 } }),
+        canSeeGestorWeb ? api.get('/school-support/staff/dashboard-notifications') : Promise.resolve({ data: null }),
       ]);
       if (nocResult.status === 'rejected') throw nocResult.reason;
       setData({
         ...nocResult.value.data.data,
         internetSummary: internetSummaryResult.status === 'fulfilled' ? internetSummaryResult.value.data : null,
         internetRecent: internetListResult.status === 'fulfilled' ? internetListResult.value.data.items || [] : [],
+        gestorNotifications: canSeeGestorWeb && gestorNotificationsResult.status === 'fulfilled'
+          ? gestorNotificationsResult.value.data?.notifications || null
+          : null,
       });
       setError('');
     } catch (err) {
@@ -82,7 +87,7 @@ export default function Dashboard() {
     </div>
   );
 
-  const { labs, estoque, os, escolas = 0, internetSummary, internetRecent = [] } = data;
+  const { labs, estoque, os, escolas = 0, internetSummary, internetRecent = [], gestorNotifications } = data;
   const firstName = (user?.name || 'equipe').trim().split(/\s+/)[0];
 
   return (
@@ -112,6 +117,15 @@ export default function Dashboard() {
         <MetricCard label="Laboratórios" value={labs.ativos} note="Ativos na rede" icon={Monitor} tone="green" href="/laboratorios" />
         <MetricCard label="Itens em estoque" value={estoque.total} note={`${estoque.baixo.length} alerta(s) de reposição`} icon={Boxes} tone="yellow" href="/equipamentos" />
       </section>
+
+      {gestorNotifications && <section className="space-y-3" aria-label="Notificações do GestorWeb">
+        <div className="flex items-center gap-2"><Headset size={17} className="text-violet-600 dark:text-violet-300"/><h2 className="text-sm font-bold text-slate-800 dark:text-slate-100">GestorWeb · notificações</h2></div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <MetricCard label="Chamados aguardando" value={gestorNotifications.newTickets} note="Novos ou reabertos sem atendimento" icon={Headset} tone="purple" href="/atendimento-gestorweb?tab=tickets" />
+          <MetricCard label="Respostas das escolas" value={gestorNotifications.schoolReplies} note="Aguardam retorno da equipe" icon={MessageCircle} tone="blue" href="/atendimento-gestorweb?tab=tickets" />
+          <MetricCard label="Cadastros pendentes" value={gestorNotifications.pendingEnrollments} note="Aguardam conferência da equipe" icon={UserCheck} tone="orange" href="/atendimento-gestorweb?tab=enrollments" />
+        </div>
+      </section>}
 
       <section className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,.8fr)]">
         <div className="dashboard-ops-panel flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
@@ -228,6 +242,16 @@ function MetricCard({ label, value, note, icon: Icon, tone, href }) {
       icon: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300',
       value: 'text-amber-700 dark:text-amber-300',
       border: 'hover:border-amber-300 dark:hover:border-amber-800',
+    },
+    purple: {
+      icon: 'bg-violet-50 text-violet-700 dark:bg-violet-500/10 dark:text-violet-300',
+      value: 'text-violet-700 dark:text-violet-300',
+      border: 'hover:border-violet-300 dark:hover:border-violet-800',
+    },
+    orange: {
+      icon: 'bg-orange-50 text-orange-700 dark:bg-orange-500/10 dark:text-orange-300',
+      value: 'text-orange-700 dark:text-orange-300',
+      border: 'hover:border-orange-300 dark:hover:border-orange-800',
     },
   };
   const colors = tones[tone] || tones.blue;
