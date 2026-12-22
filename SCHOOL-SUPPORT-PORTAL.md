@@ -45,3 +45,5 @@ Equipe autenticada: `/staff/enrollments`, `/staff/tickets` e subrotas para aprov
 ## Domínio separado
 
 Configure DNS para o subdomínio de suporte apontando para a mesma hospedagem do frontend (CNAME/A conforme o provedor) e habilite TLS/HTTPS. O SPA reconhece hosts `suporte.*` e `portal-escolas.*` e abre exclusivamente o portal. O backend continua no endpoint de API configurado em `VITE_API_URL`; não use `localhost` no build de produção. A restrição de acesso é aplicada também no backend e não depende apenas do endereço separado.
+
+Na área interna **Atendimento GestorWeb**, os botões “Abrir portal escolar” e “Copiar link para escolas” permitem divulgar o endereço. Se o portal estiver em subdomínio separado, defina `VITE_SCHOOL_PORTAL_URL=https://suporte.seudominio.gov.br` nas variáveis de build do frontend. Sem essa variável, o endereço copiado será o domínio atual com `/portal-escolas`.

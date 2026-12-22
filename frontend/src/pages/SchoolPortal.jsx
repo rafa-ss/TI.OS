@@ -116,7 +116,7 @@ export default function SchoolPortal() {
   const visibleTickets = useMemo(() => tickets.filter((item) => `${item.number} ${item.subject} ${item.module}`.toLowerCase().includes(search.toLowerCase())), [tickets, search]);
   const heading = screen === 'home' ? 'Meus chamados' : screen === 'new' ? 'Novo chamado' : screen === 'detail' ? 'Detalhe do chamado' : screen === 'enroll' ? 'Solicitar acesso' : screen === 'activate' ? 'Ativar acesso' : 'Portal de Atendimento GestorWeb';
 
-  return <div className="school-portal min-h-screen bg-slate-50 text-slate-900">
+  return <div data-theme="light" className="school-portal min-h-screen bg-slate-50 text-slate-900" style={{ colorScheme: 'light' }}>
     <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
       <div className="mx-auto flex min-h-[68px] max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
         <button type="button" className="flex items-center gap-3 text-left" onClick={() => account && setScreen('home')} aria-label="Início do portal">
@@ -145,7 +145,7 @@ export default function SchoolPortal() {
       </div></div>}
     </main>
     <footer className="border-t border-slate-200 bg-slate-900 text-slate-100"><div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-6 text-xs sm:flex-row sm:items-center sm:justify-between sm:px-6"><span className="inline-flex items-center gap-2 font-semibold"><HelpCircle size={16}/> Canal de atendimento GestorWeb</span><span className="text-slate-300">{hours.message}</span></div></footer>
-    <style>{`.portal-input{display:block;width:100%;border:1px solid #cbd5e1;border-radius:.55rem;background:#fff;padding:.65rem .75rem;font-size:.875rem;color:#0f172a;outline:none}.portal-input:focus{border-color:#2563eb;box-shadow:0 0 0 3px rgb(37 99 235 / .13)}.school-portal button:focus-visible,.school-portal input:focus-visible,.school-portal textarea:focus-visible,.school-portal select:focus-visible{outline:3px solid rgb(37 99 235 / .25);outline-offset:2px}`}</style>
+    <style>{`.school-portal{color-scheme:light!important;background:#f8fafc!important;color:#0f172a!important}.school-portal input,.school-portal textarea,.school-portal select{color-scheme:light!important;background-color:#fff!important;color:#0f172a!important}.school-portal input::placeholder,.school-portal textarea::placeholder{color:#94a3b8!important;opacity:1}.portal-input{display:block;width:100%;border:1px solid #cbd5e1;border-radius:.55rem;background:#fff;padding:.65rem .75rem;font-size:.875rem;color:#0f172a;outline:none}.portal-input:focus{border-color:#2563eb;box-shadow:0 0 0 3px rgb(37 99 235 / .13)}.school-portal button:focus-visible,.school-portal input:focus-visible,.school-portal textarea:focus-visible,.school-portal select:focus-visible{outline:3px solid rgb(37 99 235 / .25);outline-offset:2px}`}</style>
   </div>;
 }
 

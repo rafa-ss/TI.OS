@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Check, ChevronRight, Clock3, Copy, ExternalLink, FileText, Inbox, MessageCircle, Paperclip, RefreshCw, Send, ShieldCheck, UserCheck, X } from 'lucide-react';
+import { Check, ChevronRight, Clock3, Copy, ExternalLink, FileText, Inbox, Link2, MessageCircle, Paperclip, RefreshCw, Send, ShieldCheck, UserCheck, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../services/api';
 
@@ -46,6 +46,16 @@ export default function StaffSupport() {
     try { await navigator.clipboard.writeText(activation.code); toast.success('Código copiado. Envie pelo WhatsApp conferido.'); }
     catch { toast.error('Não foi possível copiar. Selecione e copie o código manualmente.'); }
   }
+  async function copySchoolPortalLink() {
+    const configuredUrl = import.meta.env.VITE_SCHOOL_PORTAL_URL?.trim();
+    const portalUrl = configuredUrl || `${window.location.origin}/portal-escolas`;
+    try {
+      await navigator.clipboard.writeText(portalUrl);
+      toast.success('Link do portal escolar copiado para compartilhar.');
+    } catch {
+      window.prompt('Copie o link do portal escolar:', portalUrl);
+    }
+  }
   async function changeStatus(status) {
     if (!selected) return;
     setBusy(true);
@@ -68,7 +78,7 @@ export default function StaffSupport() {
   }
 
   return <div className="space-y-5">
-    <header className="flex flex-wrap items-end justify-between gap-3"><div><p className="mb-1 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[.14em] text-blue-700"><ShieldCheck size={14}/> Canal externo das escolas</p><h1 className="text-2xl font-bold text-slate-900 dark:text-white sm:text-3xl">Atendimento GestorWeb</h1><p className="mt-1 text-sm text-slate-500">Valide acessos escolares e responda solicitações do portal.</p></div><button onClick={() => load().catch((e) => toast.error(getError(e, 'Falha ao atualizar.')))} className="btn-secondary"><RefreshCw size={15}/> Atualizar</button></header>
+    <header className="flex flex-wrap items-end justify-between gap-3"><div><p className="mb-1 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[.14em] text-blue-700"><ShieldCheck size={14}/> Canal externo das escolas</p><h1 className="text-2xl font-bold text-slate-900 dark:text-white sm:text-3xl">Atendimento GestorWeb</h1><p className="mt-1 text-sm text-slate-500">Valide acessos escolares e responda solicitações do portal.</p></div><div className="flex flex-wrap gap-2"><a href={import.meta.env.VITE_SCHOOL_PORTAL_URL?.trim() || `${window.location.origin}/portal-escolas`} target="_blank" rel="noreferrer" className="btn-secondary"><ExternalLink size={15}/> Abrir portal escolar</a><button onClick={copySchoolPortalLink} className="btn-primary"><Link2 size={15}/> Copiar link para escolas</button><button onClick={() => load().catch((e) => toast.error(getError(e, 'Falha ao atualizar.')))} className="btn-secondary"><RefreshCw size={15}/> Atualizar</button></div></header>
     <div className="flex flex-wrap gap-2"><button onClick={() => setTab('tickets')} className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold ${tab === 'tickets' ? 'bg-blue-700 text-white' : 'border border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'}`}><Inbox size={16}/> Chamados <span className="rounded-full bg-white/20 px-2 py-0.5 text-[10px]">{tickets.length}</span></button><button onClick={() => setTab('enrollments')} className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold ${tab === 'enrollments' ? 'bg-blue-700 text-white' : 'border border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'}`}><UserCheck size={16}/> Cadastros pendentes <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] text-amber-900">{enrollments.filter((item) => item.status === 'pending_review').length}</span></button></div>
 
     {tab === 'enrollments' && <div className="space-y-3">{enrollments.length ? enrollments.map((item) => <article key={item._id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-5"><div className="flex flex-wrap items-start justify-between gap-3"><div><div className="flex flex-wrap items-center gap-2"><h2 className="font-bold text-slate-900 dark:text-white">{item.school?.name || 'Escola'}</h2><span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-bold dark:bg-slate-800">INEP {item.inep}</span><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${item.status === 'pending_review' ? 'bg-amber-100 text-amber-800' : item.status === 'active' ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800'}`}>{item.status === 'pending_review' ? 'Aguardando análise' : item.status === 'active' ? 'Acesso ativo' : 'Aguardando ativação'}</span></div><p className="mt-2 text-sm font-semibold text-slate-800 dark:text-slate-200">{item.fullName}{item.position ? ` · ${item.position}` : ''}</p><p className="mt-1 text-xs text-slate-500">WhatsApp: {item.phone} · Solicitado {stamp(item.createdAt)}</p>{item.status === 'pending_activation' && <p className="mt-2 text-xs text-blue-700 dark:text-blue-300">Código enviado anteriormente expira {stamp(item.activationCodeExpiresAt)}. Gere outro se necessário.</p>}</div><div className="flex gap-2">{item.status === 'pending_review' ? <><button disabled={busy} onClick={() => approve(item)} className="btn-primary"><Check size={15}/> Conferi e gerar código</button><button disabled={busy} onClick={() => reject(item)} className="btn-ghost text-rose-600"><X size={15}/> Recusar</button></> : <button disabled={busy} onClick={() => approve(item)} className="btn-secondary"><RefreshCw size={14}/>{item.status === 'active' ? 'Redefinir acesso' : 'Gerar novo código'}</button>}</div></div></article>) : <Empty title="Nenhum cadastro pendente" text="Novas solicitações de acesso das escolas aparecerão aqui."/>}</div>}
