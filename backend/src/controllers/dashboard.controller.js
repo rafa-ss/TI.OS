@@ -170,8 +170,11 @@ exports.noc = asyncHandler(async (req, res) => {
   const user = req.user;
   const now = new Date();
 
-  // --- Indicadores de laboratórios (reusa o cálculo do módulo) ---
-  const lab = await computeLabIndicators();
+  // --- Indicadores de laboratórios e escolas ---
+  const [lab, totalEscolas] = await Promise.all([
+    computeLabIndicators(),
+    School.countDocuments(),
+  ]);
 
   // --- Estoque ---
   const [estoqueTotalAgg, estoquePorTipo, thresholds] = await Promise.all([
@@ -213,7 +216,7 @@ exports.noc = asyncHandler(async (req, res) => {
 
   const ultimasOrdens = await ServiceOrder.find(scopeFilter(user))
     .sort({ createdAt: -1 })
-    .limit(6)
+    .limit(15)
     .populate('school', 'name')
     .populate('laboratory', 'name')
     .populate('technician', 'name')
@@ -221,7 +224,7 @@ exports.noc = asyncHandler(async (req, res) => {
 
   // --- Mapa dos laboratórios (mostra os 8 últimos montados, com mini-mapa) ---
   const labsDocs = await LaboratoryModel.find({ kind: 'laboratorio', status: { $ne: 'desativado' } })
-    .select('name school status computerStatus stations assemblyDate createdAt')
+    .select('name school status computerStatus stations assemblyDate createdAt deliveryTermNumber lastInspectionAt')
     .populate('school', 'name')
     .sort({ assemblyDate: -1, createdAt: -1 })
     .limit(8)
@@ -236,7 +239,8 @@ exports.noc = asyncHandler(async (req, res) => {
     // status de cada estação (para desenhar os quadradinhos no card)
     const stations = (l.stations || []).map((s) => ({ code: s.code, status: s.status }));
     return {
-      _id: l._id, name: l.name, school: l.school?.name || '—',
+      _id: l._id, name: l.name, school: l.school?.name || '—', status: l.status,
+      deliveryTermNumber: l.deliveryTermNumber || '', lastInspectionAt: l.lastInspectionAt || null,
       total, active, maintenance: maint, defective: defect, health, stations,
     };
   });
@@ -289,6 +293,7 @@ exports.noc = asyncHandler(async (req, res) => {
   res.json({
     success: true,
     data: {
+      escolas: totalEscolas,
       labs: {
         ativos: lab.ativos,
         comDefeito: lab.comDefeito,

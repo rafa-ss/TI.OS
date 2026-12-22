@@ -10,6 +10,7 @@ async function authenticate(req, _res, next) {
     if (!token) throw new AppError('Token não enviado', 401);
 
     const decoded = jwt.verify(token, env.JWT_SECRET);
+    if (decoded.type === 'school_portal' || decoded.aud === 'school-support') throw new AppError('Use o portal de atendimento escolar.', 403);
     const user = await User.findById(decoded.sub);
     if (!user || !user.active) throw new AppError('Usuário inválido ou inativo', 401);
 

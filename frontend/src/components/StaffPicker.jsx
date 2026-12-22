@@ -56,7 +56,7 @@ export default function StaffPicker({ value = [], options = [], onChange, exclud
               {item.role === 'admin' ? '👤' : '🔧'} {item.name}
               <span
                 onClick={(e) => { e.stopPropagation(); toggle(item._id); }}
-                className="ml-1 w-4 h-4 inline-flex items-center justify-center rounded-full hover:bg-white/40"
+                className="ml-1 w-4 h-4 inline-flex items-center justify-center rounded-full hover:bg-[var(--app-surface)]"
               >
                 ×
               </span>

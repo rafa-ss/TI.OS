@@ -6,21 +6,14 @@ import { useState } from 'react';
  * - Se a imagem falhar ao carregar (erro de rede/permissão), faz fallback automático.
  * - Sem `src`: mostra a inicial colorida do nome.
  *
- * Cor de fallback baseada no role:
- *   admin     → vermelho
- *   tecnico   → azul
- *   atendente → amarelo
+ * Cor de fallback alinhada à paleta ativa da aplicação.
  */
 export default function Avatar({ src, name = '', role, size = 40, className = '', ring = false }) {
   const [errored, setErrored] = useState(false);
   const initial = (name || '?').charAt(0).toUpperCase();
-  const colorClass =
-    role === 'admin'     ? 'bg-pref-vermelho-500' :
-    role === 'tecnico'   ? 'bg-pref-azul-500'     :
-    role === 'atendente' ? 'bg-pref-amarelo-500'  :
-    'bg-slate-500';
+  const colorClass = 'bg-brand-600';
 
-  const ringClass = ring ? 'ring-2 ring-white dark:ring-slate-900' : '';
+  const ringClass = ring ? 'ring-2 ring-[var(--app-surface)]' : '';
   const sizePx = { width: size, height: size, fontSize: Math.round(size * 0.42) };
 
   // Considera "válido" se for string não-vazia e não-erro

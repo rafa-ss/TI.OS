@@ -13,6 +13,13 @@ function errorHandler(err, req, res, _next) {
   let message = err.message || 'Erro interno do servidor';
   let details = err.details || null;
 
+  if (err.name === 'MulterError') {
+    status = err.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
+    message = err.code === 'LIMIT_FILE_SIZE'
+      ? 'O arquivo excede o tamanho máximo permitido.'
+      : 'Não foi possível processar o arquivo enviado.';
+  }
+
   // Mongoose validation
   if (err.name === 'ValidationError') {
     status = 400;

@@ -273,9 +273,9 @@ export default function Laboratories() {
       {loading ? (
         <TableSkeleton cols={4}/>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-10 gap-4 items-start">
+        <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-10">
           {/* --- 70%: Laboratórios de Informática (MAPA VISUAL) --- */}
-          <section className="lg:col-span-7 card p-4">
+          <section className="lab-overview-panel lg:col-span-7 card flex min-h-0 flex-col p-4">
             <div className="flex items-center justify-between mb-3">
               <h2 className="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
                 <Monitor size={18} className="text-indigo-600"/>
@@ -284,24 +284,26 @@ export default function Laboratories() {
               </h2>
             </div>
 
-            {labItems.length === 0 ? (
-              <EmptyState title="Nenhum laboratório"
-                description="Cadastre um Laboratório de Informática para vê-lo no mapa."/>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
-                {labItems.map(lab => (
-                  <LabMapCard key={lab._id} lab={lab}
-                    isAdmin={isAdmin}
-                    onOpen={() => navigate(`/laboratorios/${lab._id}`)}
-                    onEdit={() => { setEditing(lab); setOpen(true); }}
-                    onRemove={() => remove(lab)}/>
-                ))}
-              </div>
-            )}
+            <div className="lab-overview-content">
+              {labItems.length === 0 ? (
+                <EmptyState title="Nenhum laboratório"
+                  description="Cadastre um Laboratório de Informática para vê-lo no mapa."/>
+              ) : (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                  {labItems.map(lab => (
+                    <LabMapCard key={lab._id} lab={lab}
+                      isAdmin={isAdmin}
+                      onOpen={() => navigate(`/laboratorios/${lab._id}`)}
+                      onEdit={() => { setEditing(lab); setOpen(true); }}
+                      onRemove={() => remove(lab)}/>
+                  ))}
+                </div>
+              )}
+            </div>
           </section>
 
           {/* --- 30%: Setores Administrativos (LISTA COMPACTA) --- */}
-          <section className="lg:col-span-3 card p-4">
+          <section className="lab-overview-panel lg:col-span-3 card flex min-h-0 flex-col p-4">
             <div className="flex items-center justify-between mb-3">
               <h2 className="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
                 <Briefcase size={18} className="text-sky-600"/>
@@ -310,20 +312,22 @@ export default function Laboratories() {
               </h2>
             </div>
 
-            {adminItems.length === 0 ? (
-              <EmptyState title="Nenhum setor"
-                description="Cadastre um Setor Administrativo."/>
-            ) : (
-              <div className="space-y-2">
-                {adminItems.map(lab => (
-                  <AdminListItem key={lab._id} lab={lab}
-                    isAdmin={isAdmin}
-                    onOpen={() => setDetailing(lab)}
-                    onEdit={() => { setEditing(lab); setOpen(true); }}
-                    onRemove={() => remove(lab)}/>
-                ))}
-              </div>
-            )}
+            <div className="lab-overview-content">
+              {adminItems.length === 0 ? (
+                <EmptyState title="Nenhum setor"
+                  description="Cadastre um Setor Administrativo."/>
+              ) : (
+                <div className="space-y-2">
+                  {adminItems.map(lab => (
+                    <AdminListItem key={lab._id} lab={lab}
+                      isAdmin={isAdmin}
+                      onOpen={() => setDetailing(lab)}
+                      onEdit={() => { setEditing(lab); setOpen(true); }}
+                      onRemove={() => remove(lab)}/>
+                  ))}
+                </div>
+              )}
+            </div>
           </section>
         </div>
       )}
@@ -359,20 +363,17 @@ export default function Laboratories() {
 function LabMapCard({ lab, isAdmin, onOpen, onEdit, onRemove }) {
   const { total, active, maintenance, defective, cells } = computeComputerStatus(lab);
 
-  // Define o nº de colunas do mini-mapa conforme a quantidade (mantém quadradinho)
-  const cols = total <= 4 ? 4 : total <= 9 ? 5 : total <= 16 ? 6 : total <= 25 ? 7 : 8;
-
   return (
     <div onClick={onOpen}
-      className="group relative flex flex-col text-left rounded-2xl border border-slate-200 dark:border-slate-700
+      className="group relative flex flex-col text-left rounded-2xl border border-slate-200 border-t-4 border-t-emerald-500 dark:border-slate-700
                  bg-white dark:bg-slate-900 shadow-sm hover:shadow-xl hover:-translate-y-1
                  transition-all duration-200 cursor-pointer overflow-hidden">
       {/* Cabeçalho: nome + escola */}
       <div className="p-4 pb-3">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <Monitor size={16} className="text-indigo-600 shrink-0"/>
+            <div className="flex items-center gap-2">
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"><Monitor size={16}/></span>
               <h3 className="font-bold text-slate-900 dark:text-white truncate">{lab.name}</h3>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5" title={lab.school?.name || ''}>
@@ -393,7 +394,7 @@ function LabMapCard({ lab, isAdmin, onOpen, onEdit, onRemove }) {
           {total === 0 ? (
             <p className="text-[11px] text-slate-400 text-center py-3">Nenhum computador cadastrado</p>
           ) : (
-            <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
+            <div className="grid gap-1.5" style={{ gridTemplateColumns: 'repeat(auto-fill, 26px)' }}>
               {cells.map((s, i) => (
                 <div key={i}
                   title={
@@ -412,7 +413,7 @@ function LabMapCard({ lab, isAdmin, onOpen, onEdit, onRemove }) {
 
       {/* Contadores */}
       <div className="grid grid-cols-4 gap-1 px-4 py-3 text-center">
-        <Counter label="Total" value={total} className="text-slate-700 dark:text-slate-200"/>
+        <Counter label="Total" value={total} dot="bg-blue-500" className="text-blue-700 dark:text-blue-300"/>
         <Counter label="Ativos" value={active} dot="bg-emerald-500" className="text-emerald-600"/>
         <Counter label="Manut." value={maintenance} dot="bg-amber-500" className="text-amber-600"/>
         <Counter label="Defeito" value={defective} dot="bg-rose-500" className="text-rose-600"/>
@@ -525,7 +526,7 @@ function LabDetailModal({ lab, onClose, isAdmin, canInspect, onPrint, onEdit, on
   const cstat = computeComputerStatus(lab);
 
   // Cabeçalho colorido do modal
-  const headerColor = kind === 'administrativo' ? 'from-sky-500 to-sky-600' : 'from-indigo-500 to-indigo-600';
+  const headerColor = kind === 'administrativo' ? 'from-sky-800 to-sky-950' : 'from-indigo-800 to-indigo-950';
 
   return (
     <Modal open={!!lab} onClose={onClose} size="lg"
@@ -881,14 +882,21 @@ function DetailField({ label, children }) {
 }
 
 function StatCard({ label, value, color, icon: Icon, onClick }) {
+  const tones = {
+    brand: { icon: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300', value: 'text-blue-700 dark:text-blue-300' },
+    emerald: { icon: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300', value: 'text-emerald-700 dark:text-emerald-300' },
+    amber: { icon: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300', value: 'text-amber-700 dark:text-amber-300' },
+    indigo: { icon: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300', value: 'text-indigo-700 dark:text-indigo-300' },
+  };
+  const tone = tones[color] || tones.brand;
   const content = (
     <>
-      <div className={`w-11 h-11 rounded-xl flex items-center justify-center bg-${color}-100 text-${color}-700 dark:bg-${color}-900/30 dark:text-${color}-300 shrink-0`}>
+      <div className={`w-11 h-11 rounded-xl flex items-center justify-center ${tone.icon} shrink-0`}>
         <Icon size={20}/>
       </div>
       <div className="flex-1 min-w-0">
         <p className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold">{label}</p>
-        <p className="text-2xl font-bold text-slate-900 dark:text-white leading-tight">{value}</p>
+        <p className={`text-2xl font-bold leading-tight ${tone.value}`}>{value}</p>
       </div>
     </>
   );
@@ -1546,7 +1554,7 @@ function ResponsiblesPicker({ value = [], options = [], onChange }) {
               {roleIcon(item.role)} {item.name}
               <span
                 onClick={(e) => { e.stopPropagation(); toggle(item._id); }}
-                className="ml-1 w-4 h-4 inline-flex items-center justify-center rounded-full hover:bg-white/40"
+                className="ml-1 w-4 h-4 inline-flex items-center justify-center rounded-full hover:bg-[var(--app-surface)]"
               >
                 ×
               </span>

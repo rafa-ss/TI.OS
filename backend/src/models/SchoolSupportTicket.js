@@ -1,0 +1,36 @@
+const mongoose = require('mongoose');
+
+const messageSchema = new mongoose.Schema({
+  authorType: { type: String, enum: ['school', 'staff'], required: true },
+  authorName: { type: String, required: true, maxlength: 120 },
+  staffUser: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  text: { type: String, required: true, maxlength: 5000 },
+}, { timestamps: true });
+
+const attachmentSchema = new mongoose.Schema({
+  name: String, url: String, path: String,
+  storage: { type: String, enum: ['supabase', 'local'], default: 'local' },
+  mimeType: String, size: Number,
+}, { timestamps: true });
+
+const ticketSchema = new mongoose.Schema({
+  number: { type: String, required: true, unique: true, index: true },
+  school: { type: mongoose.Schema.Types.ObjectId, ref: 'School', required: true, index: true },
+  account: { type: mongoose.Schema.Types.ObjectId, ref: 'SchoolPortalAccount', required: true },
+  subject: { type: String, required: true, trim: true, maxlength: 180 },
+  product: { type: String, default: 'GestorWeb' },
+  module: { type: String, required: true, trim: true, maxlength: 120 },
+  category: { type: String, enum: ['duvida', 'problema', 'solicitacao'], default: 'duvida' },
+  priority: { type: String, enum: ['baixa', 'media', 'alta', 'urgente'], default: 'media' },
+  status: { type: String, enum: ['aberto', 'em_atendimento', 'aguardando_escola', 'resolvido'], default: 'aberto', index: true },
+  messages: { type: [messageSchema], default: [] },
+  attachments: { type: [attachmentSchema], default: [] },
+  lastSchoolReplyAt: { type: Date, default: null },
+  lastStaffReplyAt: { type: Date, default: null },
+  resolvedAt: { type: Date, default: null },
+}, { timestamps: true });
+
+ticketSchema.index({ school: 1, updatedAt: -1 });
+ticketSchema.index({ status: 1, priority: 1, updatedAt: -1 });
+
+module.exports = mongoose.model('SchoolSupportTicket', ticketSchema);

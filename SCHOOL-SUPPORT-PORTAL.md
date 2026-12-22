@@ -1,0 +1,47 @@
+# Portal de atendimento GestorWeb — implantação e operação
+
+O módulo foi adicionado ao frontend/backend existente, com experiência escolar separada e APIs com autenticação própria. Em desenvolvimento, abra `/portal-escolas`. Em produção, um hostname começando por `suporte.` ou `portal-escolas.` mostra somente o portal escolar; por exemplo, `https://suporte.seudominio.gov.br`.
+
+## Configuração obrigatória do primeiro acesso
+
+No ambiente do backend, configure uma senha inicial forte e exclusiva para iniciar os cadastros:
+
+```env
+SCHOOL_PORTAL_INITIAL_PASSWORD=uma-senha-temporaria-forte-e-longa
+```
+
+Não use uma senha publicada neste documento, nem a reutilize em outras contas. Reinicie o backend depois de configurá-la. Se a variável não estiver definida, a solicitação de cadastro permanece desabilitada.
+
+## Fluxo de ativação
+
+1. O responsável envia INEP, senha inicial, nome completo, WhatsApp e função opcional.
+2. A conta fica pendente; não consegue entrar nem ver chamados.
+3. Um atendente confere a identidade/representação da escola fora do portal.
+4. Em **Atendimento GestorWeb → Cadastros pendentes**, use “Conferi e gerar código”. Copie o código de 8 dígitos e envie manualmente ao WhatsApp confirmado. O código é de uso único e expira em 30 minutos.
+5. O responsável informa INEP e código, cria uma senha pessoal (mínimo 10 caracteres) e então entra com INEP + senha.
+6. Para troca de responsável, o atendente usa “Redefinir acesso”. Isso encerra a sessão atual e emite um novo código de ativação.
+
+A senha inicial comum é apenas uma porta para solicitar cadastro. A conta somente é liberada após aprovação e verificação por código. A equipe deve confirmar o número por uma fonte institucional conhecida antes de enviar o código.
+
+## Horário
+
+O portal aceita chamados e respostas a qualquer hora. O backend informa horário de atendimento de segunda a sexta-feira, 08h–12h e 14h–18h, fuso `America/Sao_Paulo`; fora desse período, a interface avisa que a resposta da equipe ocorrerá no próximo expediente. Feriados/recessos ainda não são configurados pelo calendário.
+
+## Segurança e dados
+
+- O token escolar tem claim e audiência próprios; o middleware interno rejeita tokens do portal escolar.
+- Cada consulta escolar é filtrada pelo ID da escola associada à conta.
+- Anexos do canal são guardados em `school-support-private` (fora da pasta estática `/uploads`) e só são entregues por rota autenticada e autorizada.
+- O volume/pasta privada deve ser persistente e protegido por backup no servidor de produção. Em hospedagem efêmera, configure um volume persistente antes de habilitar anexos.
+- O portal coleta nome, WhatsApp e função opcional; data de nascimento não foi incluída por não haver necessidade definida.
+- A API possui limites de tentativas nas rotas públicas de cadastro, login e ativação.
+
+## Endpoints principais
+
+Públicos: `/api/v1/school-support/hours`, `/enroll`, `/activate`, `/login`.
+Conta escolar autenticada: `/portal/me`, `/portal/tickets` e subrotas de mensagens/anexos.
+Equipe autenticada: `/staff/enrollments`, `/staff/tickets` e subrotas para aprovação, resposta, situação e anexos.
+
+## Domínio separado
+
+Configure DNS para o subdomínio de suporte apontando para a mesma hospedagem do frontend (CNAME/A conforme o provedor) e habilite TLS/HTTPS. O SPA reconhece hosts `suporte.*` e `portal-escolas.*` e abre exclusivamente o portal. O backend continua no endpoint de API configurado em `VITE_API_URL`; não use `localhost` no build de produção. A restrição de acesso é aplicada também no backend e não depende apenas do endereço separado.

@@ -1,412 +1,326 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import {
-  FlaskConical, XCircle, CalendarClock, Eye, Package, PackageMinus,
-  ClipboardList, Clock, Activity, CheckCircle2, AlertTriangle, Bell, ArrowUpRight,
-  Boxes, Monitor, ChevronRight, Loader2, ShieldCheck, RefreshCw, Layers, AlertCircle,
+  Activity, AlertTriangle, ArrowRight, Boxes, CalendarDays, CheckCircle2,
+  ClipboardList, Loader2, Monitor, Package, RefreshCw,
+  TrendingUp, Wifi, School, Hash,
 } from 'lucide-react';
 import api from '../services/api';
-import { formatDate, typeLabel, STATUS_LABEL, STATUS_ROW_COLOR } from '../utils/format';
+import { formatDate, typeLabel, STATUS_LABEL } from '../utils/format';
 import { useAuth } from '../context/AuthContext';
-import RecentMessagesCard from '../components/RecentMessagesCard';
 
-// Mapa de ícones para a central de alertas (vem como string do backend)
-const ALERT_ICONS = { CalendarClock, XCircle, PackageMinus, Clock, Eye, AlertTriangle };
-
-const ALERT_STYLE = {
-  critical: {
-    wrap: 'border-rose-500/40 bg-rose-50 dark:bg-rose-900/15',
-    dot: 'bg-rose-500', text: 'text-rose-600 dark:text-rose-400',
-  },
-  warning: {
-    wrap: 'border-amber-500/40 bg-amber-50 dark:bg-amber-900/15',
-    dot: 'bg-amber-500', text: 'text-amber-600 dark:text-amber-400',
-  },
-  info: {
-    wrap: 'border-sky-500/40 bg-sky-50 dark:bg-sky-900/15',
-    dot: 'bg-sky-500', text: 'text-sky-600 dark:text-sky-400',
-  },
+const LAB_STATUS_LABEL = { planejado: 'Planejado', em_montagem: 'Em montagem', concluido: 'Concluído', manutencao: 'Em manutenção', desativado: 'Desativado' };
+const LAB_STATUS_TONE = {
+  planejado: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
+  em_montagem: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300',
+  concluido: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300',
+  manutencao: 'bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300',
+  desativado: 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300',
 };
-
-const HEALTH = {
-  ok:        { cell: 'bg-emerald-500', label: 'Operacional' },
-  manutencao:{ cell: 'bg-amber-500',   label: 'Em manutenção' },
-  defeito:   { cell: 'bg-rose-500',    label: 'Com defeito' },
-};
+const COMPUTER_DOT = { active: 'bg-emerald-500', maintenance: 'bg-amber-500', defective: 'bg-rose-500', empty: 'bg-slate-300 dark:bg-slate-700' };
+const RECENT_ORDER_COLUMNS = [
+  { id: 'abertas', title: 'Abertas', statuses: ['aberta'] },
+  { id: 'em-andamento', title: 'Em andamento', statuses: ['em_andamento', 'aguardando_peca'] },
+  { id: 'finalizadas', title: 'Finalizadas', statuses: ['finalizada', 'cancelada'] },
+  { id: 'entregues', title: 'Entregues', statuses: ['entregue'] },
+];
 
 function greeting() {
-  const h = new Date().getHours();
-  if (h < 12) return 'Bom dia';
-  if (h < 18) return 'Boa tarde';
-  return 'Boa noite';
+  const hour = new Date().getHours();
+  return hour < 12 ? 'Bom dia' : hour < 18 ? 'Boa tarde' : 'Boa noite';
 }
 
 export default function Dashboard() {
   const { user } = useAuth();
-  const navigate = useNavigate();
-  const [d, setD] = useState(null);
+  const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [now, setNow] = useState(new Date());
-  const [error, setError] = useState(null);
+  const [error, setError] = useState('');
+  const [today, setToday] = useState(new Date());
 
   async function load(silent = false) {
     if (silent) setRefreshing(true); else setLoading(true);
     try {
-      const r = await api.get('/dashboard/noc');
-      setD(r.data.data);
-      setError(null);
+      const [nocResult, internetSummaryResult, internetListResult] = await Promise.allSettled([
+        api.get('/dashboard/noc'),
+        api.get('/internet/summary'),
+        api.get('/internet/requests', { params: { page: 1 } }),
+      ]);
+      if (nocResult.status === 'rejected') throw nocResult.reason;
+      setData({
+        ...nocResult.value.data.data,
+        internetSummary: internetSummaryResult.status === 'fulfilled' ? internetSummaryResult.value.data : null,
+        internetRecent: internetListResult.status === 'fulfilled' ? internetListResult.value.data.items || [] : [],
+      });
+      setError('');
     } catch (err) {
       console.error('Dashboard load error:', err?.response?.data || err.message);
-      setError(err?.response?.data?.message || err.message || 'Erro desconhecido');
+      setError(err?.response?.data?.message || err.message || 'Não foi possível carregar os dados.');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
     }
-    finally { setLoading(false); setRefreshing(false); }
   }
 
   useEffect(() => {
     load();
-    // auto-refresh a cada 60s (sensação de painel ao vivo)
-    const i = setInterval(() => load(true), 60000);
-    const clock = setInterval(() => setNow(new Date()), 1000);
-    return () => { clearInterval(i); clearInterval(clock); };
-    // eslint-disable-next-line
+    const refreshTimer = setInterval(() => load(true), 60000);
+    const dateTimer = setInterval(() => setToday(new Date()), 60000);
+    return () => { clearInterval(refreshTimer); clearInterval(dateTimer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  if (loading) {
-    return <div className="flex items-center justify-center py-24 text-slate-400"><Loader2 className="animate-spin mr-2"/> Carregando painel...</div>;
-  }
-  if (!d) return (
-    <div className="flex flex-col items-center justify-center py-24 text-center">
-      <AlertTriangle className="w-12 h-12 text-amber-500 mb-4" />
-      <p className="text-slate-600 dark:text-slate-300 font-medium mb-2">Falha ao carregar o painel</p>
-      {error && (
-        <p className="text-sm text-slate-400 max-w-md bg-slate-100 dark:bg-slate-800 p-3 rounded-lg">
-          {error}
-        </p>
-      )}
-      <button 
-        onClick={() => load()} 
-        className="mt-4 px-4 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-700 transition"
-      >
-        Tentar novamente
-      </button>
+  if (loading) return <DashboardLoading />;
+  if (!data) return (
+    <div className="min-h-[55vh] grid place-items-center">
+      <div className="max-w-md text-center rounded-2xl border border-slate-200 bg-white p-8 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-2xl bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-300"><AlertTriangle size={22} /></div>
+        <h2 className="text-lg font-bold text-slate-900 dark:text-white">Não foi possível abrir o painel</h2>
+        <p className="mt-2 text-sm text-slate-500">{error}</p>
+        <button onClick={() => load()} className="btn-primary mt-5"><RefreshCw size={16} /> Tentar novamente</button>
+      </div>
     </div>
   );
 
-  const { labs, estoque, os, alertas } = d;
-  const firstName = (user?.name || '').split(' ')[0] || 'Equipe';
-  const critical = alertas.filter(a => a.level === 'critical').length;
+  const { labs, estoque, os, escolas = 0, internetSummary, internetRecent = [] } = data;
+  const firstName = (user?.name || 'equipe').trim().split(/\s+/)[0];
 
   return (
-    <div className="space-y-5">
-      {/* ===== Cabeçalho / Saudação ===== */}
-      <div className="rounded-2xl bg-gradient-to-r from-slate-900 to-slate-800 dark:from-slate-900 dark:to-slate-950 text-white p-5 shadow-lg ring-1 ring-white/10">
-        <div className="flex items-start justify-between gap-4 flex-wrap">
-          <div>
-            <p className="text-[11px] uppercase tracking-widest text-brand-300 font-semibold flex items-center gap-1.5">
-              <ShieldCheck size={14}/> Coordenação de Tecnologia Educacional
-            </p>
-            <h1 className="text-2xl font-bold mt-1">{greeting()}, {firstName} 👋</h1>
-            <p className="text-sm text-slate-300 mt-0.5">
-              {now.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })}
-              {' · '}
-              <span className="font-mono">{now.toLocaleTimeString('pt-BR')}</span>
-            </p>
+    <div className="space-y-7">
+      <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="mb-2 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[.16em] text-brand-700 dark:text-blue-300">
+            <span className="h-2 w-2 rounded-full bg-brand-600" /> Visão operacional
+          </p>
+          <h1 className="text-[28px] sm:text-[32px] font-bold tracking-tight text-slate-950 dark:text-white">{greeting()}, {firstName}</h1>
+          <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">Acompanhe os atendimentos e a infraestrutura de tecnologia escolar.</p>
+        </div>
+        <div className="flex items-center gap-3">
+          <div className="hidden sm:flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-600 shadow-sm dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
+            <CalendarDays size={16} className="text-slate-400" />
+            {today.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long' })}
           </div>
-          <div className="flex items-center gap-3">
-            <div className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-sm font-medium ${
-              critical > 0 ? 'bg-rose-500/20 text-rose-300 ring-1 ring-rose-500/40'
-                : 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'}`}>
-              <span className={`w-2 h-2 rounded-full animate-pulse ${critical > 0 ? 'bg-rose-400' : 'bg-emerald-400'}`}/>
-              {critical > 0 ? `${critical} alerta(s) crítico(s)` : 'Tudo operacional'}
-            </div>
-            <button onClick={() => load(true)} className="p-2 rounded-lg bg-white/10 hover:bg-white/20 transition" title="Atualizar">
-              <RefreshCw size={16} className={refreshing ? 'animate-spin' : ''}/>
-            </button>
-          </div>
+          <button onClick={() => load(true)} disabled={refreshing} className="inline-flex h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-blue-200 hover:text-brand-700 disabled:opacity-60 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200">
+            <RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} /> Atualizar
+          </button>
         </div>
-      </div>
+      </section>
 
-      {/* ===== Faixa de KPIs (misto: laboratórios + O.S.) ===== */}
-      <div>
-        <p className="text-[11px] uppercase tracking-wide text-slate-400 font-semibold mb-2 flex items-center gap-1.5">
-          <Monitor size={13}/> Laboratórios
-        </p>
-        <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3">
-          <Kpi to="/laboratorios" icon={Monitor} color="indigo" label="Labs ativos" value={labs.ativos}/>
-          <Kpi to="/laboratorios" icon={XCircle} color="rose" label="Com defeito" value={labs.comDefeito} pulse={labs.comDefeito > 0}/>
-          <Kpi to="/laboratorios" icon={Eye} color="amber" label="Sem vistoria" value={labs.semVistoria}/>
-          <Kpi to="/equipamentos" icon={Boxes} color="emerald" label="Estoque" value={estoque.total} sub="unidades"/>
-        </div>
-      </div>
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Indicadores principais">
+        <MetricCard label="Escolas" value={escolas} note="Unidades escolares cadastradas" icon={School} tone="blue" href="/escolas" />
+        <MetricCard label="O.S. abertas" value={os.abertas} note="Aguardando atendimento" icon={ClipboardList} tone="red" href="/ordens" />
+        <MetricCard label="Laboratórios" value={labs.ativos} note="Ativos na rede" icon={Monitor} tone="green" href="/laboratorios" />
+        <MetricCard label="Itens em estoque" value={estoque.total} note={`${estoque.baixo.length} alerta(s) de reposição`} icon={Boxes} tone="yellow" href="/equipamentos" />
+      </section>
 
-      {/* ===== Linha 1: Mapa (80%) + Alertas (20%) — altura fixa = 8 labs ===== */}
-      <div className="grid grid-cols-1 xl:grid-cols-5 gap-4">
-        {/* Mapa dos laboratórios — 80% */}
-        <div className="xl:col-span-4">
-          <Panel
-            title="Mapa dos Laboratórios"
-            icon={Monitor}
-            count={labs.mapa.length}
-            to="/laboratorios"
-            className="flex flex-col"
-          >
-            {labs.mapa.length === 0 ? (
-              <Empty icon={Monitor} text="Nenhum laboratório cadastrado."/>
-            ) : (
-              <>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 flex-1 content-start">
-                  {labs.mapa.map(l => <LabMiniCard key={l._id} lab={l}/>)}
-                </div>
-                <div className="flex flex-wrap gap-3 text-[11px] text-slate-500 mt-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                  <Legend dot="bg-emerald-500" label="Operacional"/>
-                  <Legend dot="bg-amber-500" label="Em manutenção"/>
-                  <Legend dot="bg-rose-500" label="Com defeito"/>
-                  <Legend dot="bg-slate-300 dark:bg-slate-600" label="Vazio"/>
-                </div>
-              </>
-            )}
-          </Panel>
-        </div>
-
-        {/* Central de alertas — 20% */}
-        <div className="xl:col-span-1">
-          <Panel
-            title="Alertas"
-            icon={Bell}
-            count={alertas.length}
-            accent={critical > 0 ? 'rose' : 'slate'}
-            className="h-full flex flex-col"
-          >
-          {alertas.length === 0 ? (
-            <Empty icon={CheckCircle2} text="Tudo sob controle."/>
-          ) : (
-            <div className="space-y-2 overflow-y-auto pr-1 flex-1">
-              {alertas.map((a, i) => {
-                const Icon = ALERT_ICONS[a.icon] || AlertTriangle;
-                const st = ALERT_STYLE[a.level] || ALERT_STYLE.info;
-                return (
-                  <Link key={i} to={a.link || '#'}
-                    className={`flex items-start gap-2 p-2 rounded-lg border ${st.wrap} hover:shadow-sm transition group`}>
-                    <span className={`mt-0.5 shrink-0 ${st.text}`}><Icon size={15}/></span>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[13px] font-medium text-slate-800 dark:text-slate-100 leading-tight">{a.title}</p>
-                      {a.detail && <p className="text-[11px] text-slate-500 truncate">{a.detail}</p>}
+      <section className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,.8fr)]">
+        <div className="dashboard-ops-panel flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <PanelHeader icon={ClipboardList} title="Ordens de serviço recentes" subtitle="Abertas, em andamento, finalizadas e entregues" href="/ordens" action="Ver todas" />
+          <div className="dashboard-ops-scroll px-3 pb-4 sm:px-4">
+            {os.ultimas.length === 0 ? <Empty icon={ClipboardList} text="Nenhuma ordem de serviço registrada." /> : (
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                {RECENT_ORDER_COLUMNS.map((column) => {
+                  const orders = os.ultimas.filter((order) => column.statuses.includes(order.status));
+                  return <section key={column.id} className="min-w-0 rounded-xl border border-slate-200 bg-slate-50/70 p-2 dark:border-slate-700 dark:bg-slate-800/40" aria-label={`${column.title}: ${orders.length} ordens`}>
+                    <header className="mb-2 flex items-center justify-between gap-1 border-b border-slate-200 pb-2 dark:border-slate-700">
+                      <h3 className="truncate text-[11px] font-bold text-slate-700 dark:text-slate-100">{column.title}</h3>
+                      <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-slate-200 px-1 text-[10px] font-bold text-slate-700 dark:bg-slate-700 dark:text-slate-100">{orders.length}</span>
+                    </header>
+                    <div className="space-y-1.5">
+                      {orders.length ? orders.map((order) => (
+                        <Link key={order._id} to={`/ordens/${order._id}`} className="order-board-card group block min-w-0 rounded-lg border border-slate-200 bg-[var(--app-surface)] p-2 transition hover:border-brand-300 hover:shadow-sm dark:border-slate-700">
+                          <div className="flex min-w-0 flex-wrap items-center justify-between gap-1">
+                            <span className="min-w-0 truncate font-mono text-[10px] font-bold text-brand-700 dark:text-blue-300">#{order.number}</span>
+                            <OrderStatus status={order.status} />
+                          </div>
+                          <div className="mt-1.5 flex min-w-0 flex-col gap-1 border-t border-slate-100 pt-1.5 dark:border-slate-700">
+                            <span className="truncate text-[10px] font-semibold text-slate-700 dark:text-slate-200">{typeLabel(order.equipmentType) || 'Equipamento não informado'}</span>
+                            <span className="text-[9px] text-slate-500">{formatDate(order.openedAt).split(' ')[0]}</span>
+                          </div>
+                        </Link>
+                      )) : <p className="rounded-lg border border-dashed border-slate-200 px-2 py-3 text-center text-[10px] text-slate-500 dark:border-slate-700">Nenhuma O.S.</p>}
                     </div>
-                  </Link>
-                );
-              })}
-            </div>
-       
-          )}
-        </Panel>
-         </div>
-      </div>
-
-      {/* ===== Linha 2: Últimas O.S. (80%) + Mensagens (20%) — mesma altura fixa ===== */}
-      <div className="grid grid-cols-1 xl:grid-cols-5 gap-4">
-
-        {/* Mensagens recentes (chat da equipe) — 20% */}
-        <div className="h-[350px]">
-          <RecentMessagesCard />
-        </div>
-        {/* Últimas Ordens de Serviço — 80% */}
-        <div className="xl:col-span-4">
-          <Panel title="Últimas Ordens de Serviço" icon={ClipboardList} to="/ordens"
-            className="h-[350px] flex flex-col">
-            {os.ultimas.length === 0 ? (
-              <Empty icon={ClipboardList} text="Nenhuma O.S. registrada."/>
-            ) : (
-              <div className="overflow-y-auto -mx-1 flex-1">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="text-left text-[11px] uppercase tracking-wide text-slate-400 border-b border-slate-100 dark:border-slate-800">
-                      <th className="py-2 px-2">Nº</th>
-                      <th className="py-2 px-2">Escola / Lab</th>
-                      <th className="py-2 px-2 hidden sm:table-cell text-center">Equipamento</th>
-                      <th className="py-2 px-2 text-center">Status</th>
-                      <th className="py-2 px-2 hidden md:table-cell text-center">Abertura</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {os.ultimas.map(o => (
-                      <tr key={o._id}
-                        onClick={() => navigate(`/ordens/${o._id}`)}
-                        title="Clique para abrir a O.S."
-                        className={`cursor-pointer border-b border-slate-50 dark:border-slate-800/60 transition ${STATUS_ROW_COLOR[o.status] || 'hover:bg-slate-50 dark:hover:bg-slate-800/40'}`}>
-                        <td className="py-2 px-2">
-                          <span className="font-mono font-bold text-brand-600">{o.number}</span>
-                        </td>
-                        <td className="py-2 px-2 min-w-0">
-                          <p className="truncate max-w-[220px]">{o.laboratory?.name || o.school?.name || '—'}</p>
-                        </td>
-                        <td className="py-2 px-2 hidden sm:table-cell text-center">
-                          <div className="text-sm">{o.equipmentType || '-'}</div>
-                          {o.patrimonio && <div className="text-xs text-slate-500">{o.patrimonio}</div>}
-                        </td>
-                        <td className="py-2 px-2 text-center">{STATUS_LABEL[o.status] || o.status}</td>
-                        <td className="py-2 px-2 hidden md:table-cell text-slate-400 text-xs text-center">{formatDate(o.openedAt).split(' ')[0]}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                  </section>;
+                })}
               </div>
             )}
-          </Panel>
+          </div>
         </div>
-      </div>
 
-      {/* ===== Movimentações de estoque ===== */}
-      <Panel title="Movimentações de estoque" icon={Layers} count={estoque.ultimos.length}>
-        {estoque.baixo.length > 0 && (
-          <div className="mb-3 p-2.5 rounded-lg bg-amber-50 dark:bg-amber-900/15 border border-amber-300/40 text-[12px] text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
-            <PackageMinus size={14}/>
-            <span><b>Estoque baixo:</b> {estoque.baixo.map(b => `${typeLabel(b.type)} (${b.inStock})`).join(', ')}</span>
-          </div>
-        )}
-        {estoque.ultimos.length === 0 ? (
-          <Empty icon={Package} text="Sem movimentações recentes."/>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4">
-            {estoque.ultimos.map((s, i) => (
-              <div key={s._id || i} className="row">
-                <div className="min-w-0">
-                  <p className="row-title">{typeLabel(s.type)} <span className="text-slate-400 font-normal">· {s.condition}</span></p>
-                  <p className="row-sub">{s.location || 'Estoque'} · {formatDate(s.updatedAt).split(' ')[0]}</p>
-                </div>
-                <span className="badge-emerald">{s.quantity}x</span>
-              </div>
-            ))}
-          </div>
-        )}
-      </Panel>
 
-      {/* estilos utilitários locais (linhas das listas) */}
-      <style>{`
-        /* Altura fixa dos painéis (cabe ~8 cards de lab em 2 linhas de 4) */
-        .noc-fixed{height:440px;}
-        @media (max-width: 1280px){ .noc-fixed{height:auto;min-height:300px;} }
-        .row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;}
-        .row:hover{background:rgb(248 250 252);}
-        .dark .row:hover{background:rgb(30 41 59 / .5);}
-        .row-title{font-size:13px;font-weight:600;color:rgb(30 41 59);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-        .dark .row-title{color:rgb(241 245 249);}
-        .row-sub{font-size:11px;color:rgb(100 116 139);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-        .badge-rose{font-size:11px;font-weight:700;color:rgb(225 29 72);background:rgb(254 226 226);padding:2px 8px;border-radius:999px;white-space:nowrap;}
-        .dark .badge-rose{background:rgb(159 18 57 / .3);color:rgb(253 164 175);}
-        .badge-amber{font-size:11px;font-weight:700;color:rgb(217 119 6);background:rgb(254 243 199);padding:2px 8px;border-radius:999px;white-space:nowrap;}
-        .dark .badge-amber{background:rgb(146 64 14 / .3);color:rgb(252 211 77);}
-        .badge-emerald{font-size:11px;font-weight:700;color:rgb(5 150 105);background:rgb(209 250 229);padding:2px 8px;border-radius:999px;white-space:nowrap;}
-        .dark .badge-emerald{background:rgb(6 78 59 / .4);color:rgb(110 231 183);}
-      `}</style>
+        <ConnectivityPanel summary={internetSummary} requests={internetRecent} />
+      </section>
+
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <PanelHeader icon={Monitor} title="Visão dos laboratórios" subtitle="Condição das estações por unidade" href="/laboratorios" action="Explorar mapa" />
+        <div className="px-5 pb-5">
+          <div className="mb-4 flex flex-wrap gap-2">
+            <HealthPill color="bg-emerald-500" label="Operacional" value={labs.ativos} />
+            <HealthPill color="bg-rose-500" label="Com defeito" value={labs.comDefeito} />
+            <HealthPill color="bg-amber-500" label="Sem vistoria" value={labs.semVistoria} />
+          </div>
+          {labs.mapa.length === 0 ? <Empty icon={Monitor} text="Nenhum laboratório cadastrado." /> : (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {labs.mapa.map((lab) => <LabCard key={lab._id} lab={lab} />)}
+            </div>
+          )}
+        </div>
+      </section>
+
+
     </div>
   );
 }
 
-// ============== Subcomponentes ==============
-function Kpi({ icon: Icon, label, value, color, sub, to, pulse }) {
-  return (
-    <Link to={to || '#'}
-      className="group relative card !p-3 flex items-center gap-3 hover:shadow-lg hover:-translate-y-0.5 transition-all overflow-hidden">
-      <div className={`w-10 h-10 rounded-lg grid place-items-center shrink-0
-        bg-${color}-100 text-${color}-700 dark:bg-${color}-900/30 dark:text-${color}-300`}>
-        <Icon size={18}/>
+function ConnectivityPanel({ summary, requests }) {
+  const byStatus = summary?.byStatus || [];
+  const count = (status) => byStatus.find((item) => item._id === status)?.count || 0;
+  const received = count('recebida');
+  const verified = count('verificada');
+  const forwarded = count('encaminhada');
+  const total = received + verified + forwarded;
+  const issueLabels = { sem_internet: 'Sem internet', lenta_instavel: 'Lenta ou instável', local_especifico: 'Local específico', outro: 'Outro' };
+  const statusLabels = { recebida: 'Recebida', verificada: 'Verificada', encaminhada: 'Encaminhada' };
+  const statusTones = {
+    recebida: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300',
+    verificada: 'bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300',
+    encaminhada: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300',
+  };
+  return <div className="dashboard-ops-panel flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+    <PanelHeader icon={Wifi} title="Conectividade escolar" subtitle={received + verified ? `${received + verified} solicitação(ões) aguardando encaminhamento` : 'Solicitações de internet das escolas'} href="/internet" action="Abrir módulo" />
+    <div className="dashboard-ops-scroll px-5 pb-5">
+      <div className="grid grid-cols-3 gap-2">
+        {[
+          ['Recebidas', received, 'text-amber-600 dark:text-amber-300'],
+          ['Verificadas', verified, 'text-blue-600 dark:text-blue-300'],
+          ['Encaminhadas', forwarded, 'text-emerald-600 dark:text-emerald-300'],
+        ].map(([label, value, tone]) => <div key={label} className="rounded-xl bg-slate-50 px-3 py-2.5 dark:bg-slate-800/60"><p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{label}</p><p className={`mt-1 text-xl font-bold ${tone}`}>{value}</p></div>)}
       </div>
-      <div className="min-w-0">
-        <p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold truncate">{label}</p>
-        <p className="text-xl font-bold text-slate-900 dark:text-white leading-tight flex items-center gap-1">
-          {value}
-          {pulse && <span className={`w-1.5 h-1.5 rounded-full bg-${color}-500 animate-pulse`}/>}
-        </p>
-        {sub && <p className="text-[10px] text-slate-400">{sub}</p>}
-      </div>
-      <ArrowUpRight size={14} className="absolute top-2 right-2 text-slate-300 opacity-0 group-hover:opacity-100 transition"/>
-    </Link>
-  );
+      {requests.length ? <div className="mt-3 space-y-2">
+        {requests.slice(0, 3).map((item) => <Link key={item._id} to="/internet" className="flex items-center gap-3 rounded-xl border border-slate-200 p-3 transition hover:border-brand-300 dark:border-slate-800">
+          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-blue-50 text-brand-700 dark:bg-blue-500/10 dark:text-blue-300"><Wifi size={16}/></div>
+          <div className="min-w-0 flex-1"><p className="truncate text-xs font-bold text-slate-800 dark:text-slate-100">{item.schoolName || 'Unidade escolar'}</p><p className="mt-0.5 truncate text-[10px] text-slate-500">{issueLabels[item.issueType] || 'Solicitação de conectividade'} · {formatDate(item.createdAt).split(' ')[0]}</p></div>
+          <span className={`shrink-0 rounded-full px-2 py-1 text-[9px] font-bold ${statusTones[item.status] || 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'}`}>{statusLabels[item.status] || item.status}</span>
+        </Link>)}
+      </div> : <Empty icon={Wifi} text={total ? 'Nenhuma solicitação recente.' : 'Ainda não há solicitações de conectividade.'} />}
+    </div>
+  </div>;
 }
 
-// Cor de cada estação no mini-mapa (igual à página do laboratório)
-const STATION_DOT = {
-  funcionando: 'bg-emerald-500',
-  manutencao: 'bg-amber-500',
-  defeito: 'bg-rose-500',
-  sem_equipamento: 'bg-slate-300 dark:bg-slate-600',
-};
+function MetricCard({ label, value, note, icon: Icon, tone, href }) {
+  const tones = {
+    blue: {
+      icon: 'bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300',
+      value: 'text-blue-700 dark:text-blue-300',
+      border: 'hover:border-blue-300 dark:hover:border-blue-800',
+    },
+    red: {
+      icon: 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300',
+      value: 'text-rose-700 dark:text-rose-300',
+      border: 'hover:border-rose-300 dark:hover:border-rose-800',
+    },
+    green: {
+      icon: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300',
+      value: 'text-emerald-700 dark:text-emerald-300',
+      border: 'hover:border-emerald-300 dark:hover:border-emerald-800',
+    },
+    yellow: {
+      icon: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300',
+      value: 'text-amber-700 dark:text-amber-300',
+      border: 'hover:border-amber-300 dark:hover:border-amber-800',
+    },
+  };
+  const colors = tones[tone] || tones.blue;
+  return <Link to={href} className={`group rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800 dark:bg-slate-900 ${colors.border}`}>
+    <div className="flex items-start justify-between gap-3"><div><p className="text-[12px] font-semibold text-slate-500 dark:text-slate-400">{label}</p><p className={`mt-2 text-[30px] leading-none font-bold tracking-tight ${colors.value}`}>{value ?? 0}</p></div><div className={`grid h-10 w-10 place-items-center rounded-xl ${colors.icon}`}><Icon size={19} /></div></div>
+    <p className="mt-4 border-t border-slate-100 pt-3 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">{note}</p>
+  </Link>;
+}
 
-// Card de laboratório no mapa do dashboard — quadrado, com mini-mapa de PCs
-function LabMiniCard({ lab }) {
-  const h = HEALTH[lab.health] || HEALTH.ok;
-  const cells = lab.stations || [];
-  // colunas do mini-mapa conforme a quantidade (mantém quadradinhos)
-  const cols = cells.length <= 4 ? 4 : cells.length <= 9 ? 5 : cells.length <= 16 ? 6 : 8;
-  return (
-    <Link to={`/laboratorios/${lab._id}`}
-      className="group relative flex flex-col rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 hover:shadow-lg hover:-translate-y-0.5 transition-all overflow-hidden">
-      <span className={`absolute top-0 left-0 right-0 h-1 ${h.cell}`}/>
-      <div className="flex items-center gap-1.5 mt-1">
-        <span className={`w-2 h-2 rounded-full ${h.cell} ${lab.health !== 'ok' ? 'animate-pulse' : ''}`}/>
-        <p className="font-semibold text-[13px] text-slate-800 dark:text-white truncate">{lab.name}</p>
+function PanelHeader({ icon: Icon, title, subtitle, href, action }) {
+  return <div className="flex items-center justify-between gap-3 px-5 py-4 sm:px-6">
+    <div className="flex items-center gap-3 min-w-0"><div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-blue-50 text-brand-700 dark:bg-blue-500/10 dark:text-blue-300"><Icon size={17} /></div><div className="min-w-0"><h3 className="truncate text-sm font-bold text-slate-900 dark:text-white">{title}</h3><p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">{subtitle}</p></div></div>
+    <Link to={href} className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-brand-700 hover:text-brand-800 dark:text-blue-300">{action}<ArrowRight size={14} /></Link>
+  </div>;
+}
+
+function OrderStatus({ status }) {
+  const text = STATUS_LABEL[status] || status || '—';
+  const color = status === 'aberta' ? 'open' : ['finalizada', 'cancelada'].includes(status) ? 'finalized' : status === 'entregue' ? 'delivered' : 'progress';
+  return <span className="order-status-pill inline-flex shrink-0 items-center whitespace-nowrap rounded-full border px-2 py-1 text-[9px] font-bold leading-none" data-status-color={color}>{text}</span>;
+}
+
+function HealthPill({ color, label, value }) {
+  const tint = color.includes('emerald')
+    ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/70 dark:bg-emerald-950/35 dark:text-emerald-200'
+    : color.includes('rose')
+      ? 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900/70 dark:bg-rose-950/35 dark:text-rose-200'
+      : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/70 dark:bg-amber-950/35 dark:text-amber-200';
+  return <span className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-[11px] font-semibold ${tint}`}><span className={`h-2 w-2 rounded-full ${color}`} />{label}<b className="font-extrabold">{value ?? 0}</b></span>;
+}
+
+function LabCard({ lab }) {
+  const total = Number(lab.total) || 0;
+  let active = Number(lab.active) || 0;
+  const maintenance = Number(lab.maintenance) || 0;
+  const defective = Number(lab.defective) || 0;
+  if (total > 0 && active + maintenance + defective === 0) active = total;
+  const used = Math.min(active + maintenance + defective, total);
+  const empty = Math.max(0, total - used);
+  const cells = [
+    ...Array(Math.min(active, total)).fill('active'),
+    ...Array(maintenance).fill('maintenance'),
+    ...Array(defective).fill('defective'),
+    ...Array(empty).fill('empty'),
+  ].slice(0, total);
+  const status = lab.status || 'planejado';
+
+  return <Link to={`/laboratorios/${lab._id}`} className="group relative flex flex-col overflow-hidden rounded-2xl border border-slate-200 border-t-4 border-t-emerald-500 bg-white text-left shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg dark:border-slate-700 dark:bg-slate-900">
+    <div className="p-4 pb-3">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2"><span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"><Monitor size={16}/></span><h3 className="truncate font-bold text-slate-900 dark:text-white">{lab.name}</h3></div>
+          <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400" title={lab.school || ''}>{lab.school || '—'}</p>
+        </div>
+        {lab.deliveryTermNumber && <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"><Hash size={9}/>{lab.deliveryTermNumber}</span>}
       </div>
-      <p className="text-[10px] text-slate-500 truncate">{lab.school}</p>
+    </div>
 
-      {/* mini-mapa dos PCs */}
-      <div className="my-2 flex-1 flex items-center">
-        {cells.length === 0 ? (
-          <span className="text-[10px] text-slate-400 italic">sem estações</span>
-        ) : (
-          <div className="grid gap-1 w-full" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
-            {cells.map((s, i) => (
-              <span key={i} title={s.code}
-                className={`aspect-square rounded-[3px] ${STATION_DOT[s.status] || STATION_DOT.sem_equipamento}`}/>
-            ))}
+    <div className="px-4">
+      <div className="min-h-[58px] rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
+        {total === 0 ? <p className="py-3 text-center text-[11px] text-slate-400">Nenhum computador cadastrado</p> : (
+          <div className="grid gap-1.5" style={{ gridTemplateColumns: 'repeat(auto-fill, 26px)' }}>
+            {cells.map((state, index) => <span key={index} title={{ active: 'Funcionando', maintenance: 'Em manutenção', defective: 'Defeito', empty: 'Vazio' }[state]} className={`aspect-square rounded-md ${COMPUTER_DOT[state]}`} />)}
           </div>
         )}
       </div>
+    </div>
 
-      <div className="flex items-center gap-2 text-[10px]">
-        <span className="inline-flex items-center gap-0.5 text-emerald-600"><span className="w-1.5 h-1.5 rounded-full bg-emerald-500"/>{lab.active}</span>
-        <span className="inline-flex items-center gap-0.5 text-amber-600"><span className="w-1.5 h-1.5 rounded-full bg-amber-500"/>{lab.maintenance}</span>
-        <span className="inline-flex items-center gap-0.5 text-rose-600"><span className="w-1.5 h-1.5 rounded-full bg-rose-500"/>{lab.defective}</span>
-        <span className="ml-auto text-slate-400">{lab.total} PCs</span>
-      </div>
-    </Link>
-  );
+    <div className="grid grid-cols-4 gap-1 px-4 py-3 text-center">
+      <LabCounter label="Total" value={total} dot="bg-blue-500" className="text-blue-700 dark:text-blue-300"/>
+      <LabCounter label="Ativos" value={active} dot="bg-emerald-500" className="text-emerald-600"/>
+      <LabCounter label="Manut." value={maintenance} dot="bg-amber-500" className="text-amber-600"/>
+      <LabCounter label="Defeito" value={defective} dot="bg-rose-500" className="text-rose-600"/>
+    </div>
+
+    <div className="mt-auto flex items-center justify-between border-t border-slate-100 px-4 py-2.5 dark:border-slate-800">
+      <span className="flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400"><CalendarDays size={12}/>{lab.lastInspectionAt ? `Vistoria: ${formatDate(lab.lastInspectionAt).split(' ')[0]}` : 'Sem vistoria'}</span>
+      <span className={`badge ${LAB_STATUS_TONE[status] || LAB_STATUS_TONE.planejado}`}>{LAB_STATUS_LABEL[status] || status}</span>
+    </div>
+  </Link>;
 }
 
-function Panel({ title, icon: Icon, children, count, accent = 'slate', to, className = '' }) {
-  const accentText = {
-    slate: 'text-slate-500', rose: 'text-rose-500', orange: 'text-orange-500',
-  }[accent] || 'text-slate-500';
-  return (
-    <section className={`card p-4 ${className}`}>
-      <div className="flex items-center justify-between mb-3 shrink-0">
-        <h3 className="font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-2">
-          {Icon && <Icon size={17} className={accentText}/>} {title}
-          {count !== undefined && (
-            <span className="text-[11px] font-normal text-slate-400">({count})</span>
-          )}
-        </h3>
-        {to && (
-          <Link to={to} className="text-xs text-brand-600 hover:underline flex items-center gap-0.5">
-            ver todas <ChevronRight size={12}/>
-          </Link>
-        )}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-function Legend({ dot, label }) {
-  return <span className="inline-flex items-center gap-1"><span className={`w-2.5 h-2.5 rounded ${dot}`}/> {label}</span>;
+function LabCounter({ label, value, dot, className = '' }) {
+  return <div>
+    <div className={`flex items-center justify-center gap-1 text-lg font-bold ${className}`}>{dot && <span className={`h-2 w-2 rounded-full ${dot}`}/>} {value}</div>
+    <div className="text-[10px] uppercase tracking-wide text-slate-400">{label}</div>
+  </div>;
 }
 
 function Empty({ icon: Icon, text }) {
-  return (
-    <div className="flex flex-col items-center justify-center py-8 text-slate-400">
-      <Icon size={28} className="mb-2 opacity-50"/>
-      <p className="text-sm">{text}</p>
-    </div>
-  );
+  return <div className="flex min-h-36 flex-col items-center justify-center px-5 py-8 text-center"><div className="grid h-11 w-11 place-items-center rounded-2xl bg-slate-100 text-slate-400 dark:bg-slate-800"><Icon size={21} /></div><p className="mt-3 text-xs font-medium text-slate-500 dark:text-slate-400">{text}</p></div>;
 }
 
+function DashboardLoading() {
+  return <div className="animate-pulse space-y-7"><div className="space-y-2"><div className="h-3 w-28 rounded bg-slate-200 dark:bg-slate-800"/><div className="h-8 w-64 rounded bg-slate-200 dark:bg-slate-800"/><div className="h-4 w-80 max-w-full rounded bg-slate-200 dark:bg-slate-800"/></div><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{[1,2,3,4].map((key) => <div key={key} className="h-32 rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900" />)}</div><div className="grid gap-5 2xl:grid-cols-[1.65fr_.85fr]"><div className="h-96 rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"/><div className="h-96 rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"/></div><div className="flex items-center justify-center text-xs text-slate-400"><Loader2 size={15} className="mr-2 animate-spin"/> Carregando painel…</div></div>;
+}

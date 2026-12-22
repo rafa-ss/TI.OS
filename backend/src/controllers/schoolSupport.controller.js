@@ -1,0 +1,258 @@
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+const jwt = require('jsonwebtoken');
+const bcrypt = require('bcryptjs');
+const asyncHandler = require('../utils/asyncHandler');
+const AppError = require('../utils/AppError');
+const env = require('../config/env');
+const School = require('../models/School');
+const User = require('../models/User');
+const SchoolPortalAccount = require('../models/SchoolPortalAccount');
+const SchoolSupportTicket = require('../models/SchoolSupportTicket');
+const { ensurePrimaryUploadDir } = require('../utils/uploadPaths');
+
+const SUPPORT_WINDOW = 'Segunda a sexta-feira, das 8h às 12h e das 14h às 18h (horário de Brasília).';
+const PRIVATE_UPLOAD_DIR = path.resolve(ensurePrimaryUploadDir(), '..', 'school-support-private');
+const SAFE_FILE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']);
+const INITIAL_PASSWORD_HASH = env.SCHOOL_PORTAL_INITIAL_PASSWORD ? bcrypt.hashSync(env.SCHOOL_PORTAL_INITIAL_PASSWORD, 10) : '';
+const normalizePhone = (value) => String(value || '').replace(/\D/g, '');
+const publicAccount = (account) => ({
+  id: account._id,
+  inep: account.inep,
+  fullName: account.fullName,
+  phone: account.phone,
+  position: account.position,
+  status: account.status,
+  school: account.school,
+});
+const signSchoolToken = (account) => jwt.sign({
+  sub: account._id.toString(),
+  schoolId: account.school._id?.toString() || account.school.toString(),
+  type: 'school_portal',
+  aud: 'school-support',
+}, env.JWT_SECRET, { expiresIn: '12h' });
+const safeTicket = (ticket) => {
+  const value = ticket?.toObject ? ticket.toObject() : { ...ticket };
+  value.attachments = (value.attachments || []).map((file) => ({ _id: file._id, name: file.name, mimeType: file.mimeType, size: file.size, createdAt: file.createdAt }));
+  return value;
+};
+
+exports.enroll = asyncHandler(async (req, res) => {
+  const inep = String(req.body.inep || '').trim();
+  const initialPassword = String(req.body.initialPassword || '');
+  const fullName = String(req.body.fullName || '').trim();
+  const phone = normalizePhone(req.body.phone);
+  const position = String(req.body.position || '').trim().slice(0, 100);
+  if (!env.SCHOOL_PORTAL_INITIAL_PASSWORD) throw new AppError('O primeiro acesso escolar ainda não foi habilitado pela equipe.', 503);
+  if (!/^\d{8}$/.test(inep) || initialPassword.length < 1) throw new AppError('Informe o INEP e a senha inicial.', 400);
+  const passOk = await bcrypt.compare(initialPassword, INITIAL_PASSWORD_HASH);
+  if (!passOk) throw new AppError('INEP ou senha inicial inválidos.', 401);
+  if (fullName.length < 5 || fullName.length > 120) throw new AppError('Informe o nome completo do responsável.', 400);
+  if (phone.length < 10 || phone.length > 15) throw new AppError('Informe um telefone/WhatsApp válido com DDD.', 400);
+
+  const school = await School.findOne({ inep }).select('_id inep name municipio situacao');
+  if (!school || !/^ativa$/i.test(school.situacao || '')) throw new AppError('INEP ou senha inicial inválidos.', 401);
+  const existing = await SchoolPortalAccount.findOne({ school: school._id });
+  if (existing) {
+    if (existing.status === 'pending_review') throw new AppError('Já existe um cadastro desta escola aguardando análise.', 409);
+    if (existing.status === 'pending_activation') throw new AppError('O cadastro já foi aprovado. A equipe deve reenviar o código de ativação.', 409);
+    if (existing.status === 'active') throw new AppError('Esta escola já possui acesso. Fale com a equipe para redefinir a senha ou trocar o responsável.', 409);
+    throw new AppError('Há um cadastro anterior desta escola. Entre em contato com a equipe para regularizar o acesso.', 409);
+  }
+  try {
+    const account = await SchoolPortalAccount.create({ school: school._id, inep, fullName, phone, position, status: 'pending_review' });
+    res.status(201).json({ success: true, message: 'Cadastro enviado para conferência. A equipe entrará em contato pelo WhatsApp informado.', account: publicAccount({ ...account.toObject(), school }) });
+  } catch (error) {
+    if (error.code === 11000) throw new AppError('Já existe uma solicitação de acesso para este INEP.', 409);
+    throw error;
+  }
+});
+
+exports.activate = asyncHandler(async (req, res) => {
+  const inep = String(req.body.inep || '').trim();
+  const code = String(req.body.code || '').trim();
+  const password = String(req.body.password || '');
+  if (!/^\d{8}$/.test(inep) || !/^\d{8}$/.test(code)) throw new AppError('Confira o INEP e o código de ativação.', 400);
+  if (password.length < 10 || password.length > 128) throw new AppError('A nova senha deve ter entre 10 e 128 caracteres.', 400);
+  const account = await SchoolPortalAccount.findOne({ inep }).select('+activationCodeHash');
+  if (!account || account.status !== 'pending_activation' || !account.activationCodeHash) throw new AppError('Não há ativação pendente para este INEP.', 400);
+  if (!account.activationCodeExpiresAt || account.activationCodeExpiresAt < new Date()) throw new AppError('O código expirou. Solicite um novo à equipe.', 400);
+  if (account.activationAttempts >= 5) throw new AppError('Limite de tentativas atingido. Solicite um novo código à equipe.', 429);
+  account.activationAttempts += 1;
+  const valid = await account.compareActivationCode(code);
+  if (!valid) {
+    await account.save();
+    throw new AppError('Código inválido.', 400);
+  }
+  account.password = password;
+  account.status = 'active';
+  account.activationCodeHash = '';
+  account.activationCodeExpiresAt = null;
+  account.activationAttempts = 0;
+  await account.save();
+  const full = await SchoolPortalAccount.findById(account._id).populate('school', 'name inep municipio');
+  res.json({ success: true, message: 'Acesso ativado. Entre com seu INEP e a nova senha.' , account: publicAccount(full) });
+});
+
+exports.login = asyncHandler(async (req, res) => {
+  const inep = String(req.body.inep || '').trim();
+  const password = String(req.body.password || '');
+  const account = await SchoolPortalAccount.findOne({ inep, status: 'active' }).select('+password').populate('school', 'name inep municipio');
+  if (!account || !account.password || !(await account.comparePassword(password))) throw new AppError('INEP ou senha inválidos.', 401);
+  account.lastLoginAt = new Date();
+  await account.save();
+  res.json({ success: true, token: signSchoolToken(account), account: publicAccount(account) });
+});
+
+exports.me = asyncHandler(async (req, res) => res.json({ success: true, account: publicAccount(req.schoolAccount) }));
+
+exports.schoolTickets = asyncHandler(async (req, res) => {
+  const items = await SchoolSupportTicket.find({ school: req.schoolAccount.school._id })
+    .select('-attachments.path')
+    .sort({ updatedAt: -1 }).limit(100).lean();
+  res.json({ success: true, items: items.map(safeTicket) });
+});
+
+exports.schoolCreateTicket = asyncHandler(async (req, res) => {
+  const subject = String(req.body.subject || '').trim();
+  const moduleName = String(req.body.module || '').trim();
+  const description = String(req.body.description || '').trim();
+  const category = ['duvida', 'problema', 'solicitacao'].includes(req.body.category) ? req.body.category : 'duvida';
+  const priority = ['baixa', 'media', 'alta', 'urgente'].includes(req.body.priority) ? req.body.priority : 'media';
+  if (subject.length < 5 || subject.length > 180) throw new AppError('O assunto deve ter de 5 a 180 caracteres.', 400);
+  if (!moduleName || moduleName.length > 120) throw new AppError('Selecione ou informe o módulo do GestorWeb.', 400);
+  if (description.length < 10 || description.length > 5000) throw new AppError('A descrição deve ter de 10 a 5000 caracteres.', 400);
+  const number = `GW-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+  const ticket = await SchoolSupportTicket.create({
+    number, school: req.schoolAccount.school._id, account: req.schoolAccount._id,
+    subject, module: moduleName, category, priority, status: 'aberto',
+    messages: [{ authorType: 'school', authorName: req.schoolAccount.fullName, text: description }],
+  });
+  res.status(201).json({ success: true, ticket: safeTicket(ticket), receivedOutsideHours: !isWithinSupportHours() });
+});
+
+exports.schoolAddMessage = asyncHandler(async (req, res) => {
+  const text = String(req.body.text || '').trim();
+  if (text.length < 1 || text.length > 5000) throw new AppError('A mensagem deve ter de 1 a 5000 caracteres.', 400);
+  const ticket = await SchoolSupportTicket.findOne({ _id: req.params.id, school: req.schoolAccount.school._id });
+  if (!ticket) throw new AppError('Chamado não encontrado.', 404);
+  ticket.messages.push({ authorType: 'school', authorName: req.schoolAccount.fullName, text });
+  ticket.lastSchoolReplyAt = new Date();
+  if (ticket.status === 'resolvido' || ticket.status === 'aguardando_escola') ticket.status = 'aberto';
+  ticket.resolvedAt = null;
+  await ticket.save();
+  res.json({ success: true, ticket: safeTicket(ticket) });
+});
+
+exports.staffEnrollments = asyncHandler(async (_req, res) => {
+  const items = await SchoolPortalAccount.find({ status: { $in: ['pending_review', 'pending_activation', 'active'] } })
+    .populate('school', 'name inep municipio situacao')
+    .populate('reviewedBy', 'name')
+    .sort({ createdAt: 1 }).lean();
+  res.json({ success: true, items: items.map(safeTicket) });
+});
+
+exports.staffApproveEnrollment = asyncHandler(async (req, res) => {
+  const account = await SchoolPortalAccount.findById(req.params.id).populate('school', 'name inep municipio');
+  if (!account || !['pending_review', 'pending_activation', 'active'].includes(account.status)) throw new AppError('Cadastro ou acesso não encontrado.', 404);
+  const code = String(crypto.randomInt(10000000, 100000000));
+  account.status = 'pending_activation';
+  account.activationCodeHash = code;
+  account.activationCodeExpiresAt = new Date(Date.now() + 30 * 60 * 1000);
+  account.activationAttempts = 0;
+  account.reviewedBy = req.user._id;
+  account.reviewedAt = new Date();
+  await account.save();
+  res.json({ success: true, code, expiresInMinutes: 30, phone: account.phone, account: publicAccount(account), message: 'Envie o código ao WhatsApp conferido. Ele expira em 30 minutos e pode ser usado uma única vez.' });
+});
+
+exports.staffRejectEnrollment = asyncHandler(async (req, res) => {
+  const account = await SchoolPortalAccount.findById(req.params.id);
+  if (!account || !['pending_review', 'pending_activation'].includes(account.status)) throw new AppError('Cadastro pendente não encontrado.', 404);
+  account.status = 'rejected';
+  account.activationCodeHash = '';
+  account.activationCodeExpiresAt = null;
+  account.reviewedBy = req.user._id;
+  account.reviewedAt = new Date();
+  await account.save();
+  res.json({ success: true, message: 'Cadastro recusado.' });
+});
+
+exports.staffTickets = asyncHandler(async (req, res) => {
+  const filter = {};
+  if (req.query.status && ['aberto', 'em_atendimento', 'aguardando_escola', 'resolvido'].includes(req.query.status)) filter.status = req.query.status;
+  const items = await SchoolSupportTicket.find(filter).populate('school', 'name inep municipio').sort({ updatedAt: -1 }).limit(300).lean();
+  res.json({ success: true, items: items.map(safeTicket) });
+});
+
+exports.staffAddMessage = asyncHandler(async (req, res) => {
+  const text = String(req.body.text || '').trim();
+  if (!text || text.length > 5000) throw new AppError('A resposta deve ter de 1 a 5000 caracteres.', 400);
+  const ticket = await SchoolSupportTicket.findById(req.params.id).populate('school', 'name inep municipio');
+  if (!ticket) throw new AppError('Chamado não encontrado.', 404);
+  const author = await User.findById(req.user._id).select('name');
+  ticket.messages.push({ authorType: 'staff', authorName: author?.name || 'Equipe de atendimento', staffUser: req.user._id, text });
+  ticket.lastStaffReplyAt = new Date();
+  if (ticket.status !== 'resolvido') ticket.status = 'aguardando_escola';
+  await ticket.save();
+  res.json({ success: true, ticket: safeTicket(ticket) });
+});
+
+exports.staffUpdateStatus = asyncHandler(async (req, res) => {
+  const status = String(req.body.status || '');
+  if (!['aberto', 'em_atendimento', 'aguardando_escola', 'resolvido'].includes(status)) throw new AppError('Situação inválida.', 400);
+  const ticket = await SchoolSupportTicket.findById(req.params.id).populate('school', 'name inep municipio');
+  if (!ticket) throw new AppError('Chamado não encontrado.', 404);
+  ticket.status = status;
+  ticket.resolvedAt = status === 'resolvido' ? new Date() : null;
+  await ticket.save();
+  res.json({ success: true, ticket: safeTicket(ticket) });
+});
+
+async function findAuthorizedAttachment(req) {
+  const filter = { _id: req.params.id };
+  if (req.schoolAccount) filter.school = req.schoolAccount.school._id;
+  const ticket = await SchoolSupportTicket.findOne(filter);
+  if (!ticket) throw new AppError('Chamado não encontrado.', 404);
+  const attachment = ticket.attachments.id(req.params.fileId);
+  if (!attachment) throw new AppError('Arquivo não encontrado.', 404);
+  return attachment;
+}
+
+exports.addAttachment = asyncHandler(async (req, res) => {
+  if (!req.file || !SAFE_FILE_TYPES.has(req.file.mimetype)) throw new AppError('Envie imagem JPG, PNG, WEBP ou PDF.', 400);
+  const filter = { _id: req.params.id };
+  if (req.schoolAccount) filter.school = req.schoolAccount.school._id;
+  const ticket = await SchoolSupportTicket.findOne(filter);
+  if (!ticket) throw new AppError('Chamado não encontrado.', 404);
+  if (ticket.attachments.length >= 10) throw new AppError('Limite de 10 anexos por chamado atingido.', 400);
+  fs.mkdirSync(PRIVATE_UPLOAD_DIR, { recursive: true });
+  const extension = path.extname(req.file.originalname).toLowerCase().replace(/[^.a-z0-9]/g, '').slice(0, 10) || '.bin';
+  const filename = `${Date.now()}-${crypto.randomBytes(12).toString('hex')}${extension}`;
+  const filePath = path.join(PRIVATE_UPLOAD_DIR, filename);
+  fs.writeFileSync(filePath, req.file.buffer, { flag: 'wx' });
+  ticket.attachments.push({ name: path.basename(req.file.originalname).slice(0, 180), path: filePath, mimeType: req.file.mimetype, size: req.file.size, storage: 'local' });
+  await ticket.save();
+  res.status(201).json({ success: true, ticket: safeTicket(ticket) });
+});
+
+exports.getAttachment = asyncHandler(async (req, res) => {
+  const file = await findAuthorizedAttachment(req);
+  if (!fs.existsSync(file.path)) throw new AppError('Arquivo indisponível.', 404);
+  res.setHeader('Content-Type', file.mimeType || 'application/octet-stream');
+  res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(file.name || 'anexo')}`);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.sendFile(file.path);
+});
+
+function isWithinSupportHours(now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now);
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  if (['Sat', 'Sun'].includes(values.weekday)) return false;
+  const minutes = Number(values.hour) * 60 + Number(values.minute);
+  return (minutes >= 480 && minutes < 720) || (minutes >= 840 && minutes < 1080);
+}
+
+exports.hours = asyncHandler(async (_req, res) => res.json({ success: true, withinHours: isWithinSupportHours(), message: SUPPORT_WINDOW, timezone: 'America/Sao_Paulo' }));
+exports.isWithinSupportHours = isWithinSupportHours;

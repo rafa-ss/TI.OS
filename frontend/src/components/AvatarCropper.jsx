@@ -98,7 +98,7 @@ export default function AvatarCropper({ file, open, onClose, onConfirm }) {
     const ctx = canvas.getContext('2d');
 
     // Fundo branco (caso a imagem tenha transparência)
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--app-surface').trim() || '#ffffff';
     ctx.fillRect(0, 0, OUTPUT_SIZE, OUTPUT_SIZE);
 
     // Máscara circular

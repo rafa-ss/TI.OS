@@ -17,13 +17,20 @@ import Reports from './pages/Reports';
 import InternetRequests from './pages/InternetRequests';
 import InternetPublic from './pages/InternetPublic';
 import InternetNotice from './pages/InternetNotice';
+import Settings from './pages/Settings';
+import SchoolPortal from './pages/SchoolPortal';
+import StaffSupport from './pages/StaffSupport';
 
 export default function App() {
+  const isDedicatedSchoolHost = /^(suporte|portal-escolas)\./i.test(window.location.hostname);
+  if (isDedicatedSchoolHost) return <SchoolPortal />;
   return (
+    <div className="theme-root">
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/internet-escolas" element={<InternetNotice />} />
       <Route path="/internet-escolas/acompanhar" element={<InternetPublic />} />
+      <Route path="/portal-escolas/*" element={<SchoolPortal />} />
 
       <Route
         path="/"
@@ -49,9 +56,12 @@ export default function App() {
         <Route path="perfil" element={<Profile />} />
         <Route path="relatorios" element={<ProtectedRoute roles={['admin','tecnico']}><Reports /></ProtectedRoute>} />
         <Route path="usuarios" element={<ProtectedRoute roles={['admin']}><Users /></ProtectedRoute>} />
+        <Route path="configuracoes/:section?" element={<Settings />} />
+        <Route path="atendimento-gestorweb" element={<ProtectedRoute roles={['admin','tecnico','atendente']}><StaffSupport /></ProtectedRoute>} />
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </div>
   );
 }

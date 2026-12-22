@@ -177,10 +177,15 @@ export default function Reports() {
 
   return (
     <div className="space-y-5">
-      {/* ===== Cabeçalho ===== */}
-      <div className="card p-5 bg-gradient-to-r from-pref-azul-600 to-pref-azul-800 text-white border-0">
-        <h1 className="text-2xl font-bold flex items-center gap-2"><BarChart3 size={24} /> Relatórios Técnicos</h1>
-        <p className="text-sm text-white/80 mt-0.5">Geração de relatórios e indicadores operacionais</p>
+      {/* Cabeçalho alinhado ao padrão das demais páginas */}
+      <div className="flex items-start justify-between flex-wrap gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <BarChart3 className="text-brand-600" size={26} />
+            Relatórios Técnicos
+          </h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400">Geração de relatórios e indicadores operacionais</p>
+        </div>
       </div>
 
       {/* ===== Filtros ===== */}

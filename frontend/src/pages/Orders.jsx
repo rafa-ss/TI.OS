@@ -1,13 +1,11 @@
 import { useEffect, useState, useCallback } from 'react';
-import { Link, useSearchParams, useNavigate } from 'react-router-dom';
-import { Plus, Search, Filter, FileDown, FileText, Printer, Play, Trash2, Archive, AlertCircle, ArrowRight, CheckCircle2 } from 'lucide-react';
+import { useSearchParams, useNavigate } from 'react-router-dom';
+import { Plus, Search, Filter, FileDown, FileText, Archive, AlertCircle, ArrowRight } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
-import { TableSkeleton } from '../components/Loading';
-import Pagination from '../components/Pagination';
 import EmptyState from '../components/EmptyState';
-import { formatDate, SERVICE_LOCATION_LABEL, SERVICE_LOCATION_COLOR, STATUS_LABEL, PRIORITY_LABEL, STATUS_ROW_COLOR } from '../utils/format';
+import { STATUS_LABEL } from '../utils/format';
 import OrderFormModal from './OrderFormModal';
 import MigrateOrderModal from './MigrateOrderModal';
 
@@ -30,11 +28,10 @@ const PRIORITY_OPTIONS = [
 ];
 
 export default function Orders() {
-  const { user, hasRole } = useAuth();
+  const { hasRole } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [items, setItems] = useState([]);
-  const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
   const [openCount, setOpenCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [openForm, setOpenForm] = useState(false);
@@ -48,8 +45,6 @@ export default function Orders() {
     status: searchParams.get('status') || '',
     priority: searchParams.get('priority') || '',
     late: searchParams.get('late') || '',
-    page: parseInt(searchParams.get('page') || '1', 10),
-    limit: 10,
   }));
 
   // Sempre que os filtros mudam, sincroniza a URL (para refresh / share)
@@ -67,82 +62,26 @@ export default function Orders() {
     setLoading(true);
     try {
       const params = Object.fromEntries(Object.entries(filters).filter(([, v]) => v !== ''));
-      const [list, abertas] = await Promise.all([
-        api.get('/orders', { params }),
+      const [firstPage, abertas] = await Promise.all([
+        api.get('/orders', { params: { ...params, limit: 100, page: 1 } }),
         // busca total de abertas (sem aplicar filtros locais)
         api.get('/orders', { params: { status: 'aberta', limit: 1, page: 1 } }),
       ]);
-      setItems(list.data.items);
-      setPagination(list.data.pagination);
+      const totalPages = firstPage.data.pagination?.totalPages || 1;
+      const remainingPages = await Promise.all(
+        Array.from({ length: Math.max(0, totalPages - 1) }, (_, index) =>
+          api.get('/orders', { params: { ...params, limit: 100, page: index + 2 } })
+        )
+      );
+      setItems([
+        ...(firstPage.data.items || []),
+        ...remainingPages.flatMap((response) => response.data.items || []),
+      ]);
       setOpenCount(abertas.data.pagination?.total || 0);
     } finally { setLoading(false); }
   }, [filters]);
 
   useEffect(() => { load(); }, [load]);
-
-  async function startOrder(orderId) {
-    if (!confirm('Deseja iniciar o atendimento desta O.S.?')) return;
-    try {
-      await api.post(`/orders/${orderId}/start`);
-      toast.success('Atendimento iniciado');
-      load();
-    } catch (err) {
-      toast.error(err.response?.data?.message || 'Erro');
-    }
-  }
-
-  async function removeOrder(order) {
-    if (!confirm(`Excluir a O.S. ${order.number}? Esta ação não pode ser desfeita.`)) return;
-    try {
-      await api.delete(`/orders/${order._id}`);
-      toast.success('O.S. excluída');
-      load();
-    } catch (err) {
-      toast.error(err.response?.data?.message || 'Erro');
-    }
-  }
-
-  function canStart(order) {
-    return order.status === 'aberta' && hasRole('admin', 'tecnico');
-  }
-  function canDeliver(order) {
-    return order.status === 'finalizada' && hasRole('atendente');
-  }
-  function canDelete(order) {
-    if (hasRole('admin')) return true;
-    const isAuthor = order.createdBy?._id === user?._id || order.createdBy === user?._id;
-    return isAuthor && order.status === 'aberta';
-  }
-
-  async function deliverOrder(order) {
-    if (!confirm(`Confirmar a entrega da O.S. ${order.number}?`)) return;
-    try {
-      await api.patch(`/orders/${order._id}/status`, { status: 'entregue' });
-      toast.success('Entrega registrada com sucesso');
-      load();
-    } catch (err) {
-      toast.error(err.response?.data?.message || 'Erro');
-    }
-  }
-
-  async function downloadOrderPdf(order) {
-    try {
-      const token = localStorage.getItem('os_token');
-      const res = await fetch(`${api.defaults.baseURL}/orders/${order._id}/print`,
-        { headers: { Authorization: `Bearer ${token}` } });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.message || 'Falha ao gerar PDF');
-      }
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `OS-${order.number.replace(/[\/\\]/g, '-')}.pdf`;
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 5000);
-    } catch (err) { alert(err.message); }
-  }
 
   function exportFile(type) {
     const params = new URLSearchParams(
@@ -205,7 +144,7 @@ export default function Orders() {
       {/* Banner de O.S. aguardando atendimento */}
       {openCount > 0 && filters.status !== 'aberta' && (
         <button
-          onClick={() => setFilters(f => ({ ...f, status: 'aberta', page: 1 }))}
+          onClick={() => setFilters(f => ({ ...f, status: 'aberta' }))}
           className="w-full card p-4 border-l-4 border-l-pref-vermelho-500 bg-pref-vermelho-50 dark:bg-pref-vermelho-900/15 hover:bg-pref-vermelho-100 dark:hover:bg-pref-vermelho-900/25 transition flex items-center gap-3 text-left"
         >
           <div className="w-10 h-10 rounded-full bg-pref-vermelho-500 text-white flex items-center justify-center shrink-0 animate-pulse">
@@ -246,27 +185,27 @@ export default function Orders() {
               placeholder="Buscar nº, solicitante, problema, INEP, patrimônio..."
               className="input pl-9"
               value={filters.q}
-              onChange={(e) => setFilters((f) => ({ ...f, q: e.target.value, page: 1 }))}
+              onChange={(e) => setFilters((f) => ({ ...f, q: e.target.value }))}
             />
           </div>
-          <select className="input" value={filters.status} onChange={(e) => setFilters(f => ({ ...f, status: e.target.value, page: 1 }))}>
+          <select className="input" value={filters.status} onChange={(e) => setFilters(f => ({ ...f, status: e.target.value }))}>
             {STATUS_OPTIONS.map(o => <option key={o.v} value={o.v}>{o.l}</option>)}
           </select>
-          <select className="input" value={filters.priority} onChange={(e) => setFilters(f => ({ ...f, priority: e.target.value, page: 1 }))}>
+          <select className="input" value={filters.priority} onChange={(e) => setFilters(f => ({ ...f, priority: e.target.value }))}>
             {PRIORITY_OPTIONS.map(o => <option key={o.v} value={o.v}>{o.l}</option>)}
           </select>
           <label className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
             <input
               type="checkbox" className="rounded"
               checked={filters.late === 'true'}
-              onChange={(e) => setFilters(f => ({ ...f, late: e.target.checked ? 'true' : '', page: 1 }))}
+              onChange={(e) => setFilters(f => ({ ...f, late: e.target.checked ? 'true' : '' }))}
             />
             <Filter size={14}/> Apenas atrasadas
           </label>
         </div>
         {(filters.status || filters.priority || filters.late === 'true' || filters.q) && (
           <button
-            onClick={() => setFilters({ q: '', status: '', priority: '', late: '', page: 1, limit: 10 })}
+            onClick={() => setFilters({ q: '', status: '', priority: '', late: '' })}
             className="mt-3 text-xs text-brand-600 hover:underline"
           >
             ✕ Limpar filtros
@@ -274,108 +213,63 @@ export default function Orders() {
         )}
       </div>
 
-      <div className="card overflow-hidden">
-        {loading ? <TableSkeleton cols={7} /> : items.length === 0 ? (
-          <EmptyState title="Nenhuma O.S. encontrada" description="Tente ajustar os filtros ou criar uma nova ordem." />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="table-modern">
-              <thead>
-                <tr>
-                  <th>Nº</th>
-                  <th>Solicitante</th>
-                  <th>Escola</th>
-                  <th className="text-center">Equipamento</th>
-                  <th className="text-center">Local</th>
-                  <th className="text-center">Técnico</th>
-                  <th className="text-center">Prioridade</th>
-                  <th className="text-center">Status</th>
-                  <th className="text-center">Abertura</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((o) => (
-                  <tr
-                    key={o._id}
-                    onClick={() => navigate(`/ordens/${o._id}`)}
-                    className={`cursor-pointer transition-colors ${
-                      STATUS_ROW_COLOR[o.status] || 'hover:bg-brand-50/60 dark:hover:bg-brand-900/10'
-                    }`}
-                    title="Clique para abrir a O.S."
-                  >
-                    <td>
-                      <span className="font-semibold text-brand-600">{o.number}</span>
-                    </td>
-                    <td>{o.requesterName}</td>
-                    <td className="max-w-[180px] truncate">{o.school?.name || '-'}</td>
-                    <td className="text-center">
-                      <div className="text-sm">{o.equipmentType || '-'}</div>
-                      {o.patrimonio && <div className="text-xs text-slate-500">{o.patrimonio}</div>}
-                    </td>
-                    <td className="text-center">
-                      {o.serviceLocation && (
-                        <span className={`badge ${SERVICE_LOCATION_COLOR[o.serviceLocation] || ''}`}>
-                          {o.serviceLocation === 'ctec' ? '🏢' : '🚗'} {SERVICE_LOCATION_LABEL[o.serviceLocation]}
+      {loading ? (
+        <div className="orders-board grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Carregando ordens">
+          {[0, 1, 2, 3].map((column) => (
+            <section key={column} className="card orders-board-column flex flex-col p-3 sm:p-4">
+              <div className="skeleton mb-3 h-5 w-2/3" />
+              <div className="orders-board-list space-y-2">
+                {[0, 1, 2].map((row) => <div key={row} className="skeleton h-[72px] w-full" />)}
+              </div>
+            </section>
+          ))}
+        </div>
+      ) : items.length === 0 ? (
+        <div className="card p-5"><EmptyState title="Nenhuma O.S. encontrada" description="Tente ajustar os filtros ou criar uma nova ordem." /></div>
+      ) : (
+        <div className="orders-board grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Ordens agrupadas por status">
+          {[
+            { id: 'em_andamento', title: 'Em andamento', statuses: ['em_andamento', 'aguardando_peca'] },
+            { id: 'aberta', title: 'Abertas', statuses: ['aberta'] },
+            { id: 'finalizada', title: 'Finalizadas', statuses: ['finalizada', 'cancelada'] },
+            { id: 'entregue', title: 'Entregues', statuses: ['entregue'] },
+          ].map((column) => {
+            const orders = items.filter((order) => column.statuses.includes(order.status));
+            return (
+              <section key={column.id} className="card orders-board-column flex min-w-0 flex-col overflow-hidden p-3 sm:p-4" aria-labelledby={`orders-column-${column.id}`}>
+                <header className="mb-3 flex items-center justify-between gap-2 border-b border-[var(--app-border)] pb-3">
+                  <h2 id={`orders-column-${column.id}`} className="truncate text-sm font-bold text-slate-800 dark:text-slate-100">{column.title}</h2>
+                  <span className="inline-flex min-w-7 shrink-0 items-center justify-center rounded-full bg-brand-100 px-2 py-0.5 text-xs font-bold text-brand-700 dark:bg-brand-900/30 dark:text-brand-300">{orders.length}</span>
+                </header>
+                <div className="orders-board-list space-y-2">
+                  {orders.length ? orders.map((order) => (
+                    <button
+                      key={order._id}
+                      type="button"
+                      onClick={() => navigate(`/ordens/${order._id}`)}
+                      aria-label={`Ordem ${order.number}, ${order.equipmentType || 'equipamento não informado'}, status ${STATUS_LABEL[order.status] || order.status}`}
+                      className="order-board-card group w-full rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-3 text-left transition hover:border-brand-300 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-sm font-bold text-brand-700 dark:text-brand-300">{order.number}</span>
+                        <span className="order-status-pill inline-flex shrink-0 items-center rounded-full border px-2.5 py-1 text-[10px] font-bold leading-none" data-status-color={order.status === 'aberta' ? 'open' : ['finalizada', 'cancelada'].includes(order.status) ? 'finalized' : order.status === 'entregue' ? 'delivered' : 'progress'}>
+                          {STATUS_LABEL[order.status] || order.status}
                         </span>
-                      )}
-                    </td>
-                    <td className="text-center">{o.technician?.name || <span className="text-slate-400 italic text-xs">não atribuído</span>}</td>
-                    <td className="text-center">
-                      {o.priority === 'urgente' ? (
-                        <span className="font-bold text-rose-600 dark:text-rose-400">
-                          {PRIORITY_LABEL[o.priority] || o.priority}
-                        </span>
-                      ) : (
-                        <span>{PRIORITY_LABEL[o.priority] || o.priority}</span>
-                      )}
-                    </td>
-                    <td className="text-center">{STATUS_LABEL[o.status] || o.status}</td>
-                    <td className="text-center text-xs">{formatDate(o.openedAt)}</td>
-                    <td>
-                      <div className="flex items-center justify-end gap-0.5">
-                        {canStart(o) && (
-                          <button onClick={(e) => { e.stopPropagation(); startOrder(o._id); }}
-                            title="Iniciar atendimento"
-                            className="btn-ghost p-1.5 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-900/20">
-                            <Play size={14}/>
-                          </button>
-                        )}
-                        {['finalizada', 'entregue'].includes(o.status) && (
-                          <button onClick={(e) => { e.stopPropagation(); downloadOrderPdf(o); }}
-                            title="Baixar PDF"
-                            className="btn-ghost p-1.5 text-brand-600">
-                            <FileText size={14}/>
-                          </button>
-                        )}
-                        {canDeliver(o) && (
-                          <button onClick={(e) => { e.stopPropagation(); deliverOrder(o); }}
-                            title="Registrar entrega"
-                            className="btn-ghost p-1.5 text-teal-600 hover:bg-teal-50 dark:hover:bg-teal-900/20">
-                            <CheckCircle2 size={14}/>
-                          </button>
-                        )}
-                        {canDelete(o) && (
-                          <button onClick={(e) => { e.stopPropagation(); removeOrder(o); }}
-                            title="Excluir O.S."
-                            className="btn-ghost p-1.5 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/20">
-                            <Trash2 size={14}/>
-                          </button>
-                        )}
                       </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        <Pagination
-          page={pagination.page}
-          totalPages={pagination.totalPages}
-          onChange={(p) => setFilters(f => ({ ...f, page: p }))}
-        />
-      </div>
+                      <p className="mt-2 truncate text-xs font-medium text-slate-700 dark:text-slate-200" title={order.equipmentType || 'Equipamento não informado'}>
+                        {order.equipmentType || 'Equipamento não informado'}
+                      </p>
+                    </button>
+                  )) : (
+                    <div className="rounded-xl border border-dashed border-[var(--app-border)] px-3 py-5 text-center text-xs text-slate-400">Nenhuma ordem</div>
+                  )}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      )}
+
 
       <OrderFormModal
         open={openForm}

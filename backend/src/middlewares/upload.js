@@ -1,6 +1,7 @@
 const multer = require('multer');
 const path = require('path');
 const env = require('../config/env');
+const AppError = require('../utils/AppError');
 const { ensurePrimaryUploadDir } = require('../utils/uploadPaths');
 
 ensurePrimaryUploadDir();
@@ -12,7 +13,7 @@ const fileFilter = (_req, file, cb) => {
   if (allowed.test(path.extname(file.originalname)) || allowed.test(file.mimetype)) {
     cb(null, true);
   } else {
-    cb(new Error('Tipo de arquivo não permitido'));
+    cb(new AppError('Tipo de arquivo não permitido', 400));
   }
 };
 

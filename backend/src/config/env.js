@@ -17,6 +17,8 @@ const env = {
   SUPABASE_URL: process.env.SUPABASE_URL || '',
   SUPABASE_SERVICE_KEY: process.env.SUPABASE_SERVICE_KEY || '',
   SUPABASE_BUCKET: process.env.SUPABASE_BUCKET || 'os-files',
+  // Senha provisória compartilhada apenas para solicitar o primeiro cadastro escolar.
+  SCHOOL_PORTAL_INITIAL_PASSWORD: process.env.SCHOOL_PORTAL_INITIAL_PASSWORD || '',
 
   UPLOAD_MAX_SIZE_MB: parseInt(process.env.UPLOAD_MAX_SIZE_MB || '10', 10),
   UPLOAD_LOCAL_DIR: process.env.UPLOAD_LOCAL_DIR || 'uploads',

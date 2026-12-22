@@ -108,9 +108,9 @@ export default function Chat() {
       {/* Sidebar de contatos — no celular some quando uma conversa está aberta */}
       <aside className={`${mobileChatOpen ? 'hidden' : 'flex'} md:flex w-full md:w-72 border-r border-slate-200 dark:border-slate-800 flex-col`}>
         <div className="p-3 border-b border-slate-200 dark:border-slate-800">
-          <h2 className="font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-2 mb-2">
+          <h1 className="font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-2 mb-2">
             <MessageCircle size={18} className="text-pref-azul-600"/> Chat da equipe
-          </h2>
+          </h1>
           <div className="relative">
             <Search size={14} className="absolute left-2.5 top-2.5 text-slate-400"/>
             <input className="input pl-8 !py-1.5 text-sm" placeholder="Buscar..."
@@ -197,7 +197,7 @@ export default function Chat() {
                   <div className="flex items-end gap-2">
                     <p className="text-sm whitespace-pre-wrap break-words flex-1">{m.text}</p>
                     <span className={`text-[10px] shrink-0 leading-none pb-0.5 ${
-                      mine ? 'text-white/70' : 'text-slate-400'
+                      mine ? 'text-on-primary/70' : 'text-slate-400'
                     }`}>
                       {formatHourMinute(m.createdAt)}
                     </span>

@@ -14,6 +14,8 @@ router.use('/reports', require('./report.routes'));
 router.use('/chat', require('./chat.routes'));
 router.use('/staff-reports', require('./staffReport.routes'));
 router.use('/notifications', require('./notification.routes'));
+router.use('/settings', require('./appSettings.routes'));
+router.use('/school-support', require('./schoolSupport.routes'));
 
 router.get('/health', (_req, res) =>
   res.json({ success: true, service: 'os-abaetetuba-api', time: new Date().toISOString() })

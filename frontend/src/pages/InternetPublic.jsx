@@ -92,7 +92,7 @@ function GuidedConversation({ form, setForm, chatKey, setChatKey, onBack, onComp
     else setChatKey(questions[currentIndex - 1].key);
   }
   return <div className="rounded-2xl border border-slate-200 dark:border-slate-700 overflow-hidden shadow-soft">
-    <div className="bg-brand-600 text-white px-4 py-3 flex items-center gap-3"><span className="p-2 bg-white/20 rounded-xl"><Bot size={20}/></span><div><p className="font-semibold">Assistente da TI</p><p className="text-xs text-white/80">Atendimento guiado · uma pergunta por vez</p></div></div>
+    <div className="bg-brand-600 text-white px-4 py-3 flex items-center gap-3"><span className="p-2 bg-on-primary/20 rounded-xl"><Bot size={20}/></span><div><p className="font-semibold">Assistente da TI</p><p className="text-xs text-on-primary/80">Atendimento guiado · uma pergunta por vez</p></div></div>
     <div ref={historyRef} className="bg-slate-50 dark:bg-slate-950/50 p-4 space-y-4 max-h-[45vh] overflow-y-auto" aria-live="polite" aria-relevant="additions text">
       <div className="flex justify-start"><div className="max-w-[90%] rounded-2xl rounded-tl-sm bg-white dark:bg-slate-800 px-4 py-3 text-sm shadow-sm">Olá! Vamos verificar o problema juntos. Se você não conseguir realizar alguma verificação, poderá continuar o atendimento mesmo assim.</div></div>
       {questions.slice(0, currentIndex + 1).map((question, index) => <div key={question.key} className="space-y-2">
@@ -172,18 +172,18 @@ export default function InternetPublic() {
   function editAnswer(key) { setError(''); setChatKey(key); setStep(2); }
   function startAgain() { setForm(initialForm); setChatKey('issueType'); setInstallation({ ...initialInstallation, siteName: school?.name || '', address: '', identifiers: [{ number: '', location: '' }, { number: '', location: '' }] }); setPhotos([]); setError(''); setStep(1); }
   return (
-    <main className="internet-portal dark relative min-h-screen overflow-hidden bg-[#00132e] px-3 py-5 text-slate-100 sm:px-6 sm:py-7">
+    <main className="internet-portal relative min-h-screen overflow-hidden bg-[var(--app-bg)] px-3 py-5 text-slate-100 sm:px-6 sm:py-7">
       <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 1440 900" preserveAspectRatio="none">
-        <defs><linearGradient id="portal-blue" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#0961c8"/><stop offset="1" stopColor="#022353"/></linearGradient><radialGradient id="portal-glow"><stop offset="0" stopColor="#064a9c" stopOpacity=".48"/><stop offset="1" stopColor="#00132e" stopOpacity="0"/></radialGradient></defs>
-        <rect width="1440" height="900" fill="#00132e"/><ellipse cx="680" cy="385" rx="810" ry="610" fill="url(#portal-glow)"/><path d="M0 0 H225 C135 40 65 80 0 137 Z" fill="url(#portal-blue)" opacity=".8"/><path d="M1440 128 C1373 173 1342 255 1236 300 L1440 240 Z" fill="url(#portal-blue)" opacity=".8"/><path d="M0 820 C160 710 229 680 360 672 L45 900 H0 Z" fill="url(#portal-blue)" opacity=".7"/><path d="M1440 725 C1326 772 1279 847 1210 900 H1440 Z" fill="url(#portal-blue)" opacity=".7"/>
+        <defs><linearGradient id="portal-blue" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="rgb(var(--brand-700))"/><stop offset="1" stopColor="rgb(var(--brand-900))"/></linearGradient><radialGradient id="portal-glow"><stop offset="0" stopColor="rgb(var(--brand-600))" stopOpacity=".48"/><stop offset="1" stopColor="var(--app-bg)" stopOpacity="0"/></radialGradient></defs>
+        <rect width="1440" height="900" fill="var(--app-bg)"/><ellipse cx="680" cy="385" rx="810" ry="610" fill="url(#portal-glow)"/><path d="M0 0 H225 C135 40 65 80 0 137 Z" fill="url(#portal-blue)" opacity=".8"/><path d="M1440 128 C1373 173 1342 255 1236 300 L1440 240 Z" fill="url(#portal-blue)" opacity=".8"/><path d="M0 820 C160 710 229 680 360 672 L45 900 H0 Z" fill="url(#portal-blue)" opacity=".7"/><path d="M1440 725 C1326 772 1279 847 1210 900 H1440 Z" fill="url(#portal-blue)" opacity=".7"/>
       </svg>
-      <div className="relative mx-auto w-full max-w-[880px] overflow-hidden rounded-[22px] border border-[#17437c] bg-[#00132f]/95 shadow-[0_20px_65px_rgba(0,0,0,0.35)]">
-        <header className="border-b border-[#184278] bg-gradient-to-r from-[#082654] to-[#06366f] px-4 py-4 sm:px-7 sm:py-5">
+      <div className="relative mx-auto w-full max-w-[880px] overflow-hidden rounded-[22px] border border-[var(--app-border)] bg-[var(--app-surface)] shadow-theme-card">
+        <header className="border-b border-[var(--app-border)] bg-gradient-to-r from-brand-900 to-brand-950 px-4 py-4 sm:px-7 sm:py-5">
           <div className="flex items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3 sm:gap-5"><BookOpen size={37} strokeWidth={1.8} className="shrink-0 text-white" aria-hidden="true"/><span aria-hidden="true" className="h-10 w-px shrink-0 bg-sky-300/80"/><div className="min-w-0"><p className="text-sm font-extrabold leading-tight text-white sm:text-base">SEMEC ABAETETUBA</p><p className="mt-1 text-[11px] leading-snug text-blue-100 sm:text-xs">CTEC – Coordenação de Tecnologia Educacional</p></div></div>
             <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-400/20 bg-emerald-900/60 px-2.5 py-1 text-[11px] font-semibold text-emerald-200"><span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-emerald-400"/>Atendimento</span>
           </div>
-          <div className="mt-4 flex items-center gap-3 border-t border-white/10 pt-3"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-sky-400/30 bg-[#073774] text-sky-300"><Wifi size={20} aria-hidden="true"/></span><h1 className="text-lg font-bold text-white sm:text-xl">Internet das Escolas</h1></div>
+          <div className="mt-4 flex items-center gap-3 border-t border-slate-200 pt-3 dark:border-slate-800"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-brand-400/30 bg-brand-800 text-sky-300"><Wifi size={20} aria-hidden="true"/></span><h1 className="text-lg font-bold text-white sm:text-xl">Internet das Escolas</h1></div>
         </header>
         <div className="mx-auto max-w-2xl px-4 py-6 sm:px-6 sm:py-8">
         <div className={isTracking || step !== 2 ? 'card p-5 sm:p-8 space-y-5' : 'space-y-5'}>
