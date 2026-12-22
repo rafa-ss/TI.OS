@@ -16,7 +16,7 @@ export const DEFAULT_APP_SETTINGS = {
   darkColors: { primary: '#0f766e', background: '#111916', surface: '#19221e', sidebar: '#0c1411', text: '#e7efeb' },
   typography: { fontFamily: 'Inter', scale: 'normal' },
   components: { buttonShape: 'rounded', buttonStyle: 'solid', cardRadius: 'large' },
-  assets: { logo: { url: '', meta: null }, favicon: { url: '', meta: null }, loginImage: { url: '', meta: null } },
+  assets: { logo: { url: '/ctec-logo.png', meta: null }, favicon: { url: '/ctec-logo.png', meta: null }, loginImage: { url: '', meta: null } },
   navigation: NAVIGATION,
 };
 
@@ -44,7 +44,7 @@ export function clearPersonalAppearance(user) {
 const SettingsContext = createContext(null);
 
 export function resolveAppAssetUrl(url) {
-  if (!url || /^(https?:|data:|blob:)/i.test(url)) return url || '';
+  if (!url || /^(https?:|data:|blob:)/i.test(url) || url === '/ctec-logo.png') return url || '';
   try {
     const apiBase = new URL(api.defaults.baseURL || window.location.origin, window.location.origin);
     return new URL(url, apiBase).toString();
@@ -216,7 +216,7 @@ export function AppSettingsProvider({ children }) {
 
     const favicon = document.querySelector('link[rel="icon"]');
     if (favicon) {
-      favicon.href = assets?.favicon?.url || '/navb2.png';
+      favicon.href = assets?.favicon?.url || '/ctec-logo.png';
       const extension = (favicon.href.split('?')[0].split('.').pop() || '').toLowerCase();
       favicon.type = ({ png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' })[extension] || 'image/png';
     }

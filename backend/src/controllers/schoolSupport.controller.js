@@ -419,9 +419,10 @@ function isWithinSupportHours(now = new Date()) {
 
 exports.hours = asyncHandler(async (_req, res) => res.json({ success: true, withinHours: isWithinSupportHours(), message: SUPPORT_WINDOW, timezone: 'America/Sao_Paulo' }));
 exports.branding = asyncHandler(async (_req, res) => {
-  const settings = await AppSettings.findOne({ key: 'global' }).select('branding.appName assets.logo.url').lean();
+  const settings = await AppSettings.findOne({ key: 'global' }).select('branding.appName assets.logo.url brandAssetsVersion').lean();
+  const logoUrl = settings?.brandAssetsVersion >= 1 ? settings?.assets?.logo?.url || '/ctec-logo.png' : '/ctec-logo.png';
   res.set('Cache-Control', 'public, max-age=60');
-  res.json({ success: true, branding: { appName: settings?.branding?.appName || 'Atendimento GestorWeb', logoUrl: settings?.assets?.logo?.url || '' } });
+  res.json({ success: true, branding: { appName: settings?.branding?.appName || 'Atendimento GestorWeb', logoUrl } });
 });
 exports.staffEvents = (req, res) => {
   res.status(200);

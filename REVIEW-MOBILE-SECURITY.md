@@ -5,6 +5,9 @@
 
 ## Ajustes aplicados
 
+- Tela de login restaurada à composição original: cartão central, fundo azul-marinho com circuito, ícones tecnológicos flutuantes, informações CTEC e os mesmos controles de autenticação.
+- A imagem enviada pelo usuário foi instalada como `/ctec-logo.png`; login, menu lateral, portal escolar e favicon usam essa mesma marca por padrão. Uma migração de versão atualiza os logotipos previamente salvos nas configurações globais; administradores continuam podendo substituir a identidade global pela tela de configurações.
+- Abas de atendimento GestorWeb (“Fila de chamados”, “Cadastros pendentes” e “Excluídos”) agora usam os estilos de botão do tema: a aba ativa acompanha a cor principal e o estilo configurado; as inativas usam a superfície e cores do tema, sem azul fixo.
 - Formulário de cadastro/edição de escolas: campos passam a empilhar em telas estreitas e só usam colunas em telas maiores.
 - Formulário de lote de estoque: mesma adaptação de coluna única no celular.
 - CORS: passou a liberar apenas origens explicitamente listadas; origem não listada não recebe autorização CORS.
@@ -18,6 +21,7 @@
 - `frontend`: `npm run build` — **aprovado**.
 - `backend`: `node --check` em todos os arquivos JavaScript de `src` — **aprovado**.
 - Chromium/Playwright em viewports de **320×740, 375×812, 390×844 e 768×1024** para login, escolas, equipamentos, chat e painel: largura de documento/viewport coincidente, sem overflow horizontal detectado e sem erro de runtime nos mocks usados.
+- Após restaurar o login, retestei em **390×844 e 1280×900**: gradiente escuro original, logo carregado, sem overflow ou erro de runtime. Sidebar interna e portal escolar também carregaram `/ctec-logo.png` nas duas larguras.
 - Modais de cadastro de escola e lote de estoque em **320, 375 e 390 px**: não provocaram overflow horizontal.
 - Smoke test CORS: origem permitida recebeu `Access-Control-Allow-Origin`; origem não listada não recebeu o cabeçalho.
 - Configuração de produção: inicialização falha sem segredo JWT válido; configuração com segredo de 32 caracteres e origem explícita foi aceita.
@@ -52,4 +56,4 @@ Configure no ambiente de produção:
 
 ## Limites desta revisão
 
-Não há suíte automatizada de testes configurada; o comando `lint` apenas imprime “No linter configured”. Não foi possível validar banco, autenticação real, upload em storage externo, operações de produção ou todos os fluxos de negócio. A checagem móvel foi feita em navegador Chromium com viewports simulados, não em aparelhos físicos. Os resultados visuais não confirmam a correção de integrações externas.
+Não há suíte automatizada de testes configurada; o comando `lint` apenas imprime “No linter configured”. A migração de versão do logotipo foi verificada estaticamente, mas ainda deve ser confirmada na primeira leitura com MongoDB real. Não foi possível validar autenticação real, upload em storage externo, operações de produção ou todos os fluxos de negócio. A checagem móvel foi feita em navegador Chromium com viewports simulados, não em aparelhos físicos. Os resultados visuais não confirmam a correção de integrações externas.

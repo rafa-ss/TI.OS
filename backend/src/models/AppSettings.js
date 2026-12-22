@@ -14,6 +14,7 @@ const assetSchema = new mongoose.Schema({
 
 const appSettingsSchema = new mongoose.Schema({
   key: { type: String, unique: true, default: 'global', index: true },
+  brandAssetsVersion: { type: Number, default: 0 },
   branding: {
     appName: { type: String, default: 'CTEC · T.I.', trim: true, maxlength: 60 },
     organizationName: { type: String, default: 'SEMEC Abaetetuba', trim: true, maxlength: 100 },
