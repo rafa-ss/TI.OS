@@ -142,7 +142,10 @@ export default function StaffSupport() {
       setSelected(data.ticket);
       await load();
       toast.success(`Chamado movido para ${STATUS_LABELS[status]}.`);
-    } catch (err) { toast.error(errorMessage(err, 'Não foi possível atualizar a situação.')); }
+    } catch (err) {
+      toast.error(errorMessage(err, 'Não foi possível atualizar a situação.'));
+      if (err.response?.status === 409) await load().catch(() => {});
+    }
     finally { setBusy(false); }
   }
   async function sendReply(event) {
