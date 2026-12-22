@@ -111,21 +111,17 @@ export default function Dashboard() {
         </div>
       </section>
 
-      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Indicadores principais">
+      <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-7" aria-label="Indicadores principais e notificações do GestorWeb">
         <MetricCard label="Escolas" value={escolas} note="Unidades escolares cadastradas" icon={School} tone="blue" href="/escolas" />
         <MetricCard label="O.S. abertas" value={os.abertas} note="Aguardando atendimento" icon={ClipboardList} tone="red" href="/ordens" />
         <MetricCard label="Laboratórios" value={labs.ativos} note="Ativos na rede" icon={Monitor} tone="green" href="/laboratorios" />
         <MetricCard label="Itens em estoque" value={estoque.total} note={`${estoque.baixo.length} alerta(s) de reposição`} icon={Boxes} tone="yellow" href="/equipamentos" />
+        {gestorNotifications && <>
+          <MetricCard label="GestorWeb · chamados" value={gestorNotifications.newTickets} note="Novos ou reabertos sem atendimento" icon={Headset} tone="purple" href="/atendimento-gestorweb?tab=tickets" />
+          <MetricCard label="GestorWeb · respostas" value={gestorNotifications.schoolReplies} note="Aguardam retorno da equipe" icon={MessageCircle} tone="blue" href="/atendimento-gestorweb?tab=tickets" />
+          <MetricCard label="GestorWeb · cadastros" value={gestorNotifications.pendingEnrollments} note="Aguardam conferência da equipe" icon={UserCheck} tone="orange" href="/atendimento-gestorweb?tab=enrollments" />
+        </>}
       </section>
-
-      {gestorNotifications && <section className="space-y-3" aria-label="Notificações do GestorWeb">
-        <div className="flex items-center gap-2"><Headset size={17} className="text-violet-600 dark:text-violet-300"/><h2 className="text-sm font-bold text-slate-800 dark:text-slate-100">GestorWeb · notificações</h2></div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          <MetricCard label="Chamados aguardando" value={gestorNotifications.newTickets} note="Novos ou reabertos sem atendimento" icon={Headset} tone="purple" href="/atendimento-gestorweb?tab=tickets" />
-          <MetricCard label="Respostas das escolas" value={gestorNotifications.schoolReplies} note="Aguardam retorno da equipe" icon={MessageCircle} tone="blue" href="/atendimento-gestorweb?tab=tickets" />
-          <MetricCard label="Cadastros pendentes" value={gestorNotifications.pendingEnrollments} note="Aguardam conferência da equipe" icon={UserCheck} tone="orange" href="/atendimento-gestorweb?tab=enrollments" />
-        </div>
-      </section>}
 
       <section className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,.8fr)]">
         <div className="dashboard-ops-panel flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
