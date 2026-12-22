@@ -321,7 +321,7 @@ function StockForm({ open, onClose, item, onSaved }) {
           Cadastre um lote de equipamentos. Ex.: <i>"30 computadores novos no almoxarifado"</i>.
         </p>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="label">Tipo *</label>
             <input

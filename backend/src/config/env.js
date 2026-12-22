@@ -1,7 +1,15 @@
 require('dotenv').config();
 
+const NODE_ENV = process.env.NODE_ENV || 'development';
+if (NODE_ENV === 'production' && (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32)) {
+  throw new Error('JWT_SECRET deve estar definido com pelo menos 32 caracteres em produção.');
+}
+if (NODE_ENV === 'production' && !process.env.CORS_ORIGIN) {
+  throw new Error('CORS_ORIGIN deve listar as origens da aplicação em produção.');
+}
+
 const env = {
-  NODE_ENV: process.env.NODE_ENV || 'development',
+  NODE_ENV,
   PORT: parseInt(process.env.PORT || '5000', 10),
   API_PREFIX: process.env.API_PREFIX || '/api/v1',
   CORS_ORIGIN: (process.env.CORS_ORIGIN || 'http://localhost:5173')
@@ -17,8 +25,8 @@ const env = {
   SUPABASE_URL: process.env.SUPABASE_URL || '',
   SUPABASE_SERVICE_KEY: process.env.SUPABASE_SERVICE_KEY || '',
   SUPABASE_BUCKET: process.env.SUPABASE_BUCKET || 'os-files',
-  // Senha provisória compartilhada apenas para solicitar o primeiro cadastro escolar.
-  SCHOOL_PORTAL_INITIAL_PASSWORD: process.env.SCHOOL_PORTAL_INITIAL_PASSWORD || 'Ctec@2026',
+  // Senha provisória compartilhada apenas para solicitar o primeiro cadastro escolar; configure explicitamente no ambiente.
+  SCHOOL_PORTAL_INITIAL_PASSWORD: process.env.SCHOOL_PORTAL_INITIAL_PASSWORD || '',
 
   UPLOAD_MAX_SIZE_MB: parseInt(process.env.UPLOAD_MAX_SIZE_MB || '10', 10),
   UPLOAD_LOCAL_DIR: process.env.UPLOAD_LOCAL_DIR || 'uploads',
@@ -31,7 +39,7 @@ const env = {
 
  SEED_ADMIN_NAME: process.env.SEED_ADMIN_NAME || 'Administrador',
  SEED_ADMIN_EMAIL: process.env.SEED_ADMIN_EMAIL || 'admin@semec.abaetetuba.pa.gov.br',
- SEED_ADMIN_PASSWORD: process.env.SEED_ADMIN_PASSWORD || 'Admin@123',
+ SEED_ADMIN_PASSWORD: process.env.SEED_ADMIN_PASSWORD || '',
 };
 
 module.exports = env;

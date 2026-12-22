@@ -27,10 +27,8 @@ app.use(
   cors({
     origin: (origin, cb) => {
       if (!origin) return cb(null, true);
-      if (env.CORS_ORIGIN.includes('*') || env.CORS_ORIGIN.includes(origin)) {
-        return cb(null, true);
-      }
-      return cb(null, true); // permissivo por padrão para facilitar dev
+      if (env.CORS_ORIGIN.includes(origin)) return cb(null, true);
+      return cb(null, false);
     },
     credentials: true,
   })

@@ -241,21 +241,21 @@ function SchoolForm({ open, onClose, school, onSaved }) {
       </>}
     >
       <form onSubmit={submit} className="space-y-3">
-        <div className="grid grid-cols-3 gap-3">
-          <div className="col-span-1">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="sm:col-span-1">
             <label className="label">Código INEP *</label>
             <input className="input font-mono" required placeholder="15064255"
               value={form.inep} onChange={e => set('inep', e.target.value.replace(/\D/g, ''))}/>
           </div>
-          <div className="col-span-2">
+          <div className="sm:col-span-2">
             <label className="label">Nome da escola *</label>
             <input className="input" required placeholder="Ex.: E.M.E.I.F. José da Silva"
               value={form.name} onChange={e => set('name', e.target.value)}/>
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-3">
-          <div className="col-span-2">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="sm:col-span-2">
             <label className="label">Município</label>
             <input className="input" value={form.municipio}
               onChange={e => set('municipio', e.target.value)}/>
@@ -267,7 +267,7 @@ function SchoolForm({ open, onClose, school, onSaved }) {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="label">Situação</label>
             <select className="input" value={form.situacao}

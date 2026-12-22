@@ -14,6 +14,9 @@ async function ensureAdmin() {
     logger.info(`[seed] admin já existe: ${existing.email}`);
     return existing;
   }
+  if (!env.SEED_ADMIN_PASSWORD || env.SEED_ADMIN_PASSWORD.length < 12) {
+    throw new Error('Defina SEED_ADMIN_PASSWORD com pelo menos 12 caracteres antes de criar o administrador inicial.');
+  }
   const admin = await User.create({
     name: env.SEED_ADMIN_NAME,
     email: env.SEED_ADMIN_EMAIL,
@@ -21,7 +24,7 @@ async function ensureAdmin() {
     role: 'admin',
     active: true,
   });
-  logger.info(`[seed] admin criado: ${admin.email} / senha: ${env.SEED_ADMIN_PASSWORD}`);
+  logger.info(`[seed] admin criado: ${admin.email}`);
   return admin;
 }
 

@@ -6,10 +6,12 @@ export default defineConfig({
   server: {
     port: 5173,
     host: true,
+    allowedHosts: ['.e2b.app'],
   },
   preview: {
     port: 4173,
     host: true,
+    allowedHosts: ['.e2b.app'],
   },
   build: {
     outDir: 'dist',
