@@ -3,8 +3,7 @@ const AppError = require('../utils/AppError');
 const AppSettings = require('../models/AppSettings');
 const { uploadFile, deleteFile } = require('../services/storage.service');
 
-const CTEC_LOGO_URL = '/ctec-logo.png';
-const BRAND_ASSETS_VERSION = 1;
+const LEGACY_LOGO_URL = '/ctec-logo.png';
 
 const NAV_ITEMS = [
   { path: '/', label: 'Painel principal' },
@@ -20,14 +19,13 @@ const NAV_ITEMS = [
 
 const DEFAULTS = {
   key: 'global',
-  brandAssetsVersion: BRAND_ASSETS_VERSION,
   branding: { appName: 'CTEC · T.I.', organizationName: 'SEMEC Abaetetuba' },
   theme: 'light',
   colors: { primary: '#167569', background: '#f3f7f5', surface: '#ffffff', sidebar: '#dcece7', text: '#17221f' },
   darkColors: { primary: '#0f766e', background: '#111916', surface: '#19221e', sidebar: '#0c1411', text: '#e7efeb' },
   typography: { fontFamily: 'Inter', scale: 'normal' },
   components: { buttonShape: 'rounded', buttonStyle: 'solid', cardRadius: 'large' },
-  assets: { logo: { url: CTEC_LOGO_URL, meta: null }, favicon: { url: CTEC_LOGO_URL, meta: null }, loginImage: { url: '', meta: null } },
+  assets: { logo: { url: '', meta: null }, favicon: { url: '', meta: null }, loginImage: { url: '', meta: null } },
   navigation: NAV_ITEMS.map((item, order) => ({ ...item, enabled: true, order })),
 };
 
@@ -102,24 +100,22 @@ async function getOrCreate() {
       { $setOnInsert: DEFAULTS },
       { new: true, upsert: true, setDefaultsOnInsert: true }
     );
-    if ((settings.brandAssetsVersion || 0) < BRAND_ASSETS_VERSION) {
+    const legacyLogoUpdate = {};
+    const legacyLogoFilter = { key: 'global' };
+    if (settings.assets?.logo?.url === LEGACY_LOGO_URL) {
+      legacyLogoFilter['assets.logo.url'] = LEGACY_LOGO_URL;
+      legacyLogoUpdate['assets.logo.url'] = '';
+      legacyLogoUpdate['assets.logo.meta'] = null;
+    }
+    if (settings.assets?.favicon?.url === LEGACY_LOGO_URL) {
+      legacyLogoFilter['assets.favicon.url'] = LEGACY_LOGO_URL;
+      legacyLogoUpdate['assets.favicon.url'] = '';
+      legacyLogoUpdate['assets.favicon.meta'] = null;
+    }
+    if (Object.keys(legacyLogoUpdate).length) {
       const migratedAssets = await AppSettings.findOneAndUpdate(
-        {
-          key: 'global',
-          $or: [
-            { brandAssetsVersion: { $exists: false } },
-            { brandAssetsVersion: { $lt: BRAND_ASSETS_VERSION } },
-          ],
-        },
-        {
-          $set: {
-            brandAssetsVersion: BRAND_ASSETS_VERSION,
-            'assets.logo.url': CTEC_LOGO_URL,
-            'assets.logo.meta': null,
-            'assets.favicon.url': CTEC_LOGO_URL,
-            'assets.favicon.meta': null,
-          },
-        },
+        legacyLogoFilter,
+        { $set: legacyLogoUpdate },
         { new: true }
       );
       if (migratedAssets) return migratedAssets;
@@ -162,7 +158,6 @@ async function getOrCreate() {
 function publicSettings(document) {
   const value = document.toObject ? document.toObject() : document;
   delete value.key;
-  delete value.brandAssetsVersion;
   delete value.updatedBy;
   delete value.__v;
   for (const asset of Object.values(value.assets || {})) if (asset) delete asset.meta;

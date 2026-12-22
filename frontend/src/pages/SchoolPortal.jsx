@@ -4,7 +4,7 @@ import {
   LogIn, LogOut, MessageCircle, Paperclip, Plus, Search, Send, ShieldCheck, UploadCloud,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import api from '../services/schoolPortalApi';
+import api, { resolveSchoolPortalAssetUrl } from '../services/schoolPortalApi';
 
 const STATUS = {
   aberto: ['Aberto', 'bg-amber-100 text-amber-800'],
@@ -37,7 +37,10 @@ export default function SchoolPortal() {
     setTickets(data.items || []);
   }
   useEffect(() => {
-    api.get('/school-support/branding').then(({ data }) => setBranding(data.branding || {})).catch(() => {});
+    api.get('/school-support/branding').then(({ data }) => {
+      const nextBranding = data.branding || {};
+      setBranding({ ...nextBranding, logoUrl: resolveSchoolPortalAssetUrl(nextBranding.logoUrl) });
+    }).catch(() => {});
     api.get('/school-support/hours').then(({ data }) => setHours(data)).catch(() => {});
     if (!localStorage.getItem('school_portal_token')) return;
     api.get('/school-support/portal/me').then(async ({ data }) => {
@@ -121,7 +124,7 @@ export default function SchoolPortal() {
     <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
       <div className="mx-auto flex min-h-[68px] max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
         <button type="button" className="flex items-center gap-3 text-left" onClick={() => account && setScreen('home')} aria-label="Início do portal">
-          <span className="grid h-10 w-10 place-items-center overflow-hidden rounded-xl bg-black shadow-sm"><img src={branding.logoUrl || '/ctec-logo.png'} alt="Logo institucional" onError={(event) => { event.currentTarget.src = '/ctec-logo.png'; }} className="h-full w-full object-contain"/></span>
+          <span className="grid h-10 w-10 place-items-center overflow-hidden rounded-xl bg-white p-1 shadow-sm"><img src={branding.logoUrl || '/navb2.png'} alt="Logo institucional" onError={(event) => { event.currentTarget.src = '/navb2.png'; }} className="h-full w-full object-contain"/></span>
           <span><b className="block text-sm sm:text-base">{branding.appName || 'Atendimento GestorWeb'}</b><small className="text-xs text-slate-500">Portal das escolas</small></span>
         </button>
         {account ? <div className="flex items-center gap-3"><span className="hidden text-right sm:block"><b className="block max-w-56 truncate text-xs">{account.fullName}</b><small className="text-slate-500">INEP {account.inep}</small></span><button type="button" onClick={signOut} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold hover:bg-slate-50"><LogOut size={15}/> Sair</button></div> : <span className="hidden items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1.5 text-[11px] font-semibold text-blue-800 sm:inline-flex"><ShieldCheck size={14}/> Acesso exclusivo às escolas</span>}

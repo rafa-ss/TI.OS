@@ -125,8 +125,8 @@ export default function Login() {
                    ring-1 ring-white/20"
       >
         <div className="flex justify-center mb-6">
-          <div className="w-24 h-24 overflow-hidden rounded-2xl bg-black shadow-lg ring-1 ring-slate-200 dark:ring-slate-700">
-            <img src={settings.assets?.logo?.url || '/ctec-logo.png'} alt={settings.branding?.appName || 'CTEC'} className="w-full h-full object-contain" />
+          <div className="w-24 h-24 rounded-2xl bg-white p-2 shadow-lg ring-1 ring-slate-200 dark:ring-slate-700">
+            <img src={settings.assets?.logo?.url || '/logo-lg.png'} alt={settings.branding?.appName || 'CTEC'} className="w-full h-full object-contain" />
           </div>
         </div>
 
