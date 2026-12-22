@@ -13,6 +13,10 @@ A única conta Super Admin é `rafasantos.tec@gmail.com`. Na inicialização do 
 
 Acesse **Usuários e perfis → Permissões por perfil** com a conta Super Admin. A matriz controla acesso, criação, alteração, exclusão e ações específicas por módulo. As escolhas são persistidas na coleção `rolepermissions` do MongoDB e verificadas no backend; esconder páginas ou botões não é a única barreira. O Super Admin sempre mantém acesso total. Os dados existentes com `admin`, `tecnico` e `atendente` continuam compatíveis.
 
+## Aparência global e preferências pessoais
+
+Somente o Super Admin pode salvar configurações globais: marca, tema padrão, cores, fontes, componentes, imagens e navegação. Essas mudanças são compartilhadas por todo o sistema. Todos os demais perfis, inclusive Administrador, veem apenas **Cores** e **Fontes**. As escolhas pessoais ficam salvas no navegador por conta e não alteram as configurações globais nem as preferências de outros usuários. A API também bloqueia tentativas de alteração global por não Super Admin.
+
 ## Notas de implantação
 
 - O documento global de permissões é criado quando a matriz é salva pela primeira vez; até lá, valem os padrões incluídos no código.

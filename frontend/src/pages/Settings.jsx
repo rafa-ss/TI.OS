@@ -79,9 +79,9 @@ export default function Settings() {
   const { section = 'geral' } = useParams();
   const { settings, globalSettings, setSettings, loading } = useAppSettings();
   const { setPlatformTheme } = useTheme();
-  const { user, hasRole } = useAuth();
-  const isAdmin = hasRole('admin');
-  const visibleSections = isAdmin ? sections : sections.filter((item) => ['aparencia', 'tipografia'].includes(item.id));
+  const { user } = useAuth();
+  const isSuperAdmin = user?.role === 'superadmin' || user?.email?.toLowerCase() === 'rafasantos.tec@gmail.com';
+  const visibleSections = isSuperAdmin ? sections : sections.filter((item) => ['aparencia', 'tipografia'].includes(item.id));
   const [draft, setDraft] = useState(() => clone(settings));
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState('');
@@ -101,7 +101,7 @@ export default function Settings() {
   const active = visibleSections.find((item) => item.id === section);
   const dirty = useMemo(() => JSON.stringify(draft) !== JSON.stringify(savedRef.current), [draft]);
 
-  if (!active) return <Navigate to={isAdmin ? '/configuracoes/geral' : '/configuracoes/aparencia'} replace />;
+  if (!active) return <Navigate to={isSuperAdmin ? '/configuracoes/geral' : '/configuracoes/aparencia'} replace />;
   if (loading) return <div className="grid min-h-[45vh] place-items-center text-sm text-slate-500"><span className="inline-flex items-center gap-2"><Loader2 size={17} className="animate-spin" /> Carregando configurações…</span></div>;
 
   function update(next) {
@@ -138,7 +138,7 @@ export default function Settings() {
   async function save() {
     setSaving(true);
     try {
-      if (!isAdmin) {
+      if (!isSuperAdmin) {
         writePersonalAppearance(user, {
           colors: draft.colors,
           darkColors: draft.darkColors,
@@ -161,7 +161,7 @@ export default function Settings() {
   }
 
   function useSystemAppearance() {
-    if (!user || isAdmin) return;
+    if (!user || isSuperAdmin) return;
     clearPersonalAppearance(user);
     const next = {
       ...draft,
@@ -241,9 +241,9 @@ export default function Settings() {
   return (
     <div className="space-y-6 pb-24">
       <header>
-        <div className="mb-2 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[.15em] text-brand-700 dark:text-blue-300"><ShieldCheck size={14} /> {isAdmin ? 'Administração do sistema' : 'Preferências pessoais'}</div>
-        <h1 className="text-3xl font-bold tracking-tight text-slate-950 dark:text-white">{isAdmin ? 'Configurações' : 'Cores e fontes'}</h1>
-        <p className="mt-1.5 max-w-2xl text-sm text-slate-500 dark:text-slate-400">{isAdmin ? 'Personalize a aparência e o menu da aplicação. As alterações são globais e só administradores podem editá-las.' : 'Ajuste cores e fontes para sua conta neste dispositivo. Suas escolhas não alteram a aparência dos outros usuários.'}</p>
+        <div className="mb-2 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[.15em] text-brand-700 dark:text-blue-300"><ShieldCheck size={14} /> {isSuperAdmin ? 'Super Admin · configurações globais' : 'Preferências pessoais'}</div>
+        <h1 className="text-3xl font-bold tracking-tight text-slate-950 dark:text-white">{isSuperAdmin ? 'Configurações' : 'Cores e fontes'}</h1>
+        <p className="mt-1.5 max-w-2xl text-sm text-slate-500 dark:text-slate-400">{isSuperAdmin ? 'Personalize a aparência e o menu da aplicação. As alterações são globais e somente o Super Admin pode editá-las.' : 'Ajuste cores e fontes para sua conta neste dispositivo. Suas escolhas não alteram a aparência dos outros usuários.'}</p>
       </header>
 
       <nav className="flex w-full gap-1 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm dark:border-slate-800 dark:bg-slate-900" aria-label="Subpáginas de configuração">
@@ -278,11 +278,11 @@ export default function Settings() {
         <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-3">
           <div className="hidden items-center gap-2 text-xs sm:flex">{dirty ? <><span className="h-2 w-2 rounded-full bg-amber-500" /><span className="font-semibold text-slate-600 dark:text-slate-300">Alterações não salvas</span></> : <><Check size={15} className="text-emerald-600" /><span className="text-slate-500">Configurações salvas</span></>}</div>
           <div className="ml-auto flex items-center gap-2">
-            {isAdmin
+            {isSuperAdmin
               ? <button onClick={reset} disabled={saving} className="inline-flex h-10 items-center gap-2 rounded-xl px-3 text-xs font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 disabled:opacity-50 dark:hover:bg-slate-800 dark:hover:text-brand-300"><RotateCcw size={14} /><span className="hidden sm:inline">Restaurar padrão</span></button>
               : <button onClick={useSystemAppearance} disabled={saving || !dirty} className="inline-flex h-10 items-center gap-2 rounded-xl px-3 text-xs font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 disabled:opacity-50 dark:hover:bg-slate-800 dark:hover:text-brand-300"><RotateCcw size={14} /><span className="hidden sm:inline">Usar padrão do sistema</span></button>}
             {dirty && <button onClick={discard} disabled={saving} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"><X size={14} /> Descartar</button>}
-            <button onClick={save} disabled={!dirty || saving} className="inline-flex h-10 items-center gap-2 rounded-xl bg-brand-600 px-4 text-xs font-bold text-white shadow-sm transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50">{saving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} {isAdmin ? 'Salvar alterações' : 'Salvar minhas preferências'}</button>
+            <button onClick={save} disabled={!dirty || saving} className="inline-flex h-10 items-center gap-2 rounded-xl bg-brand-600 px-4 text-xs font-bold text-white shadow-sm transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50">{saving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} {isSuperAdmin ? 'Salvar alterações' : 'Salvar minhas preferências'}</button>
           </div>
         </div>
       </div>
@@ -294,7 +294,7 @@ function GeneralSection({ draft, setRoot, setValue }) {
   return <div className="max-w-2xl space-y-6">
     <div className="grid gap-5 sm:grid-cols-2"><TextField label="Nome da aplicação" value={draft.branding.appName} maxLength={60} onChange={(value) => setValue('branding', 'appName', value)} /><TextField label="Órgão ou organização" value={draft.branding.organizationName} maxLength={100} onChange={(value) => setValue('branding', 'organizationName', value)} /></div>
     <div><SelectField label="Tema padrão da aplicação" value={draft.theme} onChange={(value) => setRoot('theme', value)} options={[['light', 'Claro'], ['dark', 'Escuro'], ['system', 'Seguir o dispositivo']]} /><p className="mt-2 text-[11px] leading-5 text-slate-500">Define o padrão inicial para quem não escolheu uma preferência pessoal. O usuário também pode alternar o tema pelo cabeçalho.</p></div>
-    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/40"><div className="flex gap-3"><ShieldCheck size={18} className="mt-0.5 shrink-0 text-brand-600 dark:text-blue-300" /><div><p className="text-xs font-bold text-slate-800 dark:text-slate-100">Acesso administrativo</p><p className="mt-1 text-[11px] leading-5 text-slate-500">Somente contas com perfil administrador podem abrir esta área ou salvar configurações. As alterações são compartilhadas com toda a equipe.</p></div></div></div>
+    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/40"><div className="flex gap-3"><ShieldCheck size={18} className="mt-0.5 shrink-0 text-brand-600 dark:text-blue-300" /><div><p className="text-xs font-bold text-slate-800 dark:text-slate-100">Acesso administrativo</p><p className="mt-1 text-[11px] leading-5 text-slate-500">Somente a conta Super Admin pode abrir esta área ou salvar configurações globais. As alterações são compartilhadas com toda a equipe.</p></div></div></div>
   </div>;
 }
 
@@ -383,7 +383,7 @@ function NavigationSection({ draft, setRoot, reorderNavigation }) {
     const samePrevious = index > 0 && navigationGroup(items[index - 1].path) === group;
     const sameNext = index < items.length - 1 && navigationGroup(items[index + 1].path) === group;
     return <div key={item.path}>{!samePrevious && <p className="mb-2 mt-3 text-[10px] font-bold uppercase tracking-[.13em] text-slate-400">{group}</p>}<div className="flex items-center gap-2 rounded-xl border border-slate-200 p-3 dark:border-slate-800"><label className="flex min-w-0 flex-1 items-center gap-3"><input type="checkbox" checked={item.enabled} onChange={(event) => setRoot('navigation', items.map((entry) => entry.path === item.path ? { ...entry, enabled: event.target.checked } : entry))} className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500/30" /><span className="w-32 shrink-0 truncate text-[10px] font-semibold text-slate-400">{item.path === '/' ? '/painel' : item.path}</span><input aria-label={`Nome no menu para ${item.path}`} value={item.label} maxLength={50} onChange={(event) => setRoot('navigation', items.map((entry) => entry.path === item.path ? { ...entry, label: event.target.value } : entry))} className="input h-9 min-w-0 flex-1 py-1.5 text-xs" /></label><button aria-label="Mover para cima" onClick={() => reorderNavigation(item.path, -1)} disabled={!samePrevious} className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 disabled:opacity-30 dark:hover:bg-slate-800"><ArrowUp size={15} /></button><button aria-label="Mover para baixo" onClick={() => reorderNavigation(item.path, 1)} disabled={!sameNext} className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 disabled:opacity-30 dark:hover:bg-slate-800"><ArrowDown size={15} /></button></div></div>;
-  })}</div><p className="mt-4 text-[10px] text-slate-400">A ordem pode ser ajustada dentro de cada seção. O item Configurações permanece fixo e visível somente para administradores.</p></div>;
+  })}</div><p className="mt-4 text-[10px] text-slate-400">A ordem pode ser ajustada dentro de cada seção. Suas preferências pessoais ficam disponíveis para você; as configurações globais são exclusivas do Super Admin.</p></div>;
 }
 
 function TextField({ label, value, maxLength, onChange }) {

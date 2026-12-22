@@ -42,6 +42,7 @@ export function clearPersonalAppearance(user) {
 }
 
 const SettingsContext = createContext(null);
+const SUPER_ADMIN_EMAIL = 'rafasantos.tec@gmail.com';
 
 export function resolveAppAssetUrl(url) {
   if (!url || /^(https?:|data:|blob:)/i.test(url)) return url || '';
@@ -137,11 +138,13 @@ export function AppSettingsProvider({ children }) {
     return () => { live = false; };
   }, [normalizeSettings]);
 
-  // Every non-admin gets a private local appearance overlay; it never changes global settings.
+  // Only Super Admin uses and edits the global appearance. Every other account
+  // gets its own local colors/fonts overlay, without changing shared settings.
   useEffect(() => {
     if (!settingsLoaded || authLoading) return;
     let effective = globalSettings;
-    if (user && !['admin', 'superadmin'].includes(user.role)) {
+    const isSuperAdmin = user?.role === 'superadmin' || user?.email?.toLowerCase() === SUPER_ADMIN_EMAIL;
+    if (user && !isSuperAdmin) {
       const personal = readPersonalAppearance(user);
       if (personal) {
         const validColors = (base, candidate) => Object.fromEntries(Object.entries(candidate || {}).filter(([key, value]) =>
