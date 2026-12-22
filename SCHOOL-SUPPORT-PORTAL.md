@@ -21,6 +21,14 @@ A senha inicial comum é apenas uma porta para solicitar cadastro. A conta somen
 
 O portal aceita chamados e respostas a qualquer hora. O backend informa horário de atendimento de segunda a sexta-feira, 08h–12h e 14h–18h, fuso `America/Sao_Paulo`; fora desse período, a interface avisa que a resposta da equipe ocorrerá no próximo expediente. Feriados/recessos ainda não são configurados pelo calendário.
 
+## Fila técnica e relatórios
+
+A tela interna apresenta um quadro com três colunas: **Em aberto**, **Em andamento** e **Resolvido**. Os chamados em aberto são ordenados pelo horário de entrada na fila (`queueEnteredAt`); o mais antigo recebe o destaque “Próximo atendimento”. Quando a escola responde a um chamado aguardando retorno, ele volta ao final da fila. A situação “Aguardando resposta da escola” fica como subtipo/etiqueta dentro da coluna Em andamento. Não há prioridade de urgência no formulário.
+
+A conversa é aberta num painel/modal ao selecionar um cartão. Eventos Server-Sent Events (SSE), autenticados com o token interno, atualizam a fila de técnicos quando uma escola abre ou responde um chamado, ou quando a equipe muda a situação. O broadcaster SSE é em memória; para múltiplas instâncias simultâneas de backend, deverá ser conectado a um pub/sub compartilhado (por exemplo Redis) ou complementado com polling.
+
+A aba **Relatórios** oferece filtro por período, totais por situação, média de tempo de resolução e até 20 escolas com maior volume; permite exportar CSV. O botão de copiar link permanece disponível para divulgar o portal escolar.
+
 ## Segurança e dados
 
 - O token escolar tem claim e audiência próprios; o middleware interno rejeita tokens do portal escolar.
@@ -32,9 +40,9 @@ O portal aceita chamados e respostas a qualquer hora. O backend informa horário
 
 ## Endpoints principais
 
-Públicos: `/api/v1/school-support/hours`, `/enroll`, `/activate`, `/login`.
+Públicos: `/api/v1/school-support/hours`, `/branding`, `/enroll`, `/activate`, `/login`.
 Conta escolar autenticada: `/portal/me`, `/portal/tickets` e subrotas de mensagens/anexos.
-Equipe autenticada: `/staff/enrollments`, `/staff/tickets` e subrotas para aprovação, resposta, situação e anexos.
+Equipe autenticada: `/staff/events` (SSE), `/staff/enrollments`, `/staff/tickets`, `/staff/reports` e subrotas para aprovação, resposta, situação e anexos.
 
 ## Domínio separado
 

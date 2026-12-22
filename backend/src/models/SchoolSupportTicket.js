@@ -21,8 +21,10 @@ const ticketSchema = new mongoose.Schema({
   product: { type: String, default: 'GestorWeb' },
   module: { type: String, required: true, trim: true, maxlength: 120 },
   category: { type: String, enum: ['duvida', 'problema', 'solicitacao'], default: 'duvida' },
-  priority: { type: String, enum: ['baixa', 'media', 'alta', 'urgente'], default: 'media' },
+  // Marca a entrada na fila FIFO; atualizada quando a escola reabre um chamado aguardando resposta.
+  queueEnteredAt: { type: Date, default: Date.now, index: true },
   status: { type: String, enum: ['aberto', 'em_atendimento', 'aguardando_escola', 'resolvido'], default: 'aberto', index: true },
+  assignedTo: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },
   messages: { type: [messageSchema], default: [] },
   attachments: { type: [attachmentSchema], default: [] },
   lastSchoolReplyAt: { type: Date, default: null },
@@ -31,6 +33,7 @@ const ticketSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 ticketSchema.index({ school: 1, updatedAt: -1 });
-ticketSchema.index({ status: 1, priority: 1, updatedAt: -1 });
+ticketSchema.index({ status: 1, queueEnteredAt: 1, createdAt: 1 });
+ticketSchema.index({ status: 1, updatedAt: -1 });
 
 module.exports = mongoose.model('SchoolSupportTicket', ticketSchema);

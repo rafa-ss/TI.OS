@@ -10,12 +10,26 @@ const School = require('../models/School');
 const User = require('../models/User');
 const SchoolPortalAccount = require('../models/SchoolPortalAccount');
 const SchoolSupportTicket = require('../models/SchoolSupportTicket');
+const AppSettings = require('../models/AppSettings');
+const supportEvents = require('../services/schoolSupportEvents.service');
 const { ensurePrimaryUploadDir } = require('../utils/uploadPaths');
 
 const SUPPORT_WINDOW = 'Segunda a sexta-feira, das 8h às 12h e das 14h às 18h (horário de Brasília).';
 const PRIVATE_UPLOAD_DIR = path.resolve(ensurePrimaryUploadDir(), '..', 'school-support-private');
 const SAFE_FILE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']);
 const INITIAL_PASSWORD_HASH = env.SCHOOL_PORTAL_INITIAL_PASSWORD ? bcrypt.hashSync(env.SCHOOL_PORTAL_INITIAL_PASSWORD, 10) : '';
+let queueBackfillPromise = null;
+
+async function backfillQueueTimes() {
+  if (!queueBackfillPromise) {
+    queueBackfillPromise = SchoolSupportTicket.find({ queueEnteredAt: { $exists: false } }).select('_id createdAt').lean().then(async (legacyTickets) => {
+      if (legacyTickets.length) await SchoolSupportTicket.bulkWrite(legacyTickets.map((ticket) => ({
+        updateOne: { filter: { _id: ticket._id, queueEnteredAt: { $exists: false } }, update: { $set: { queueEnteredAt: ticket.createdAt || new Date() } } },
+      })));
+    }).catch((error) => { queueBackfillPromise = null; throw error; });
+  }
+  return queueBackfillPromise;
+}
 const normalizePhone = (value) => String(value || '').replace(/\D/g, '');
 const publicAccount = (account) => ({
   id: account._id,
@@ -35,6 +49,7 @@ const signSchoolToken = (account) => jwt.sign({
 const safeTicket = (ticket) => {
   const value = ticket?.toObject ? ticket.toObject() : { ...ticket };
   value.attachments = (value.attachments || []).map((file) => ({ _id: file._id, name: file.name, mimeType: file.mimeType, size: file.size, createdAt: file.createdAt }));
+  delete value.priority;
   return value;
 };
 
@@ -119,16 +134,17 @@ exports.schoolCreateTicket = asyncHandler(async (req, res) => {
   const moduleName = String(req.body.module || '').trim();
   const description = String(req.body.description || '').trim();
   const category = ['duvida', 'problema', 'solicitacao'].includes(req.body.category) ? req.body.category : 'duvida';
-  const priority = ['baixa', 'media', 'alta', 'urgente'].includes(req.body.priority) ? req.body.priority : 'media';
   if (subject.length < 5 || subject.length > 180) throw new AppError('O assunto deve ter de 5 a 180 caracteres.', 400);
   if (!moduleName || moduleName.length > 120) throw new AppError('Selecione ou informe o módulo do GestorWeb.', 400);
   if (description.length < 10 || description.length > 5000) throw new AppError('A descrição deve ter de 10 a 5000 caracteres.', 400);
   const number = `GW-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
   const ticket = await SchoolSupportTicket.create({
     number, school: req.schoolAccount.school._id, account: req.schoolAccount._id,
-    subject, module: moduleName, category, priority, status: 'aberto',
+    subject, module: moduleName, category, status: 'aberto', queueEnteredAt: new Date(),
     messages: [{ authorType: 'school', authorName: req.schoolAccount.fullName, text: description }],
   });
+  const school = req.schoolAccount.school;
+  supportEvents.publishToStaff({ type: 'ticket.created', ticketId: ticket._id, number: ticket.number, subject: ticket.subject, school: { name: school.name, inep: school.inep }, createdAt: ticket.createdAt });
   res.status(201).json({ success: true, ticket: safeTicket(ticket), receivedOutsideHours: !isWithinSupportHours() });
 });
 
@@ -139,9 +155,14 @@ exports.schoolAddMessage = asyncHandler(async (req, res) => {
   if (!ticket) throw new AppError('Chamado não encontrado.', 404);
   ticket.messages.push({ authorType: 'school', authorName: req.schoolAccount.fullName, text });
   ticket.lastSchoolReplyAt = new Date();
-  if (ticket.status === 'resolvido' || ticket.status === 'aguardando_escola') ticket.status = 'aberto';
+  if (ticket.status === 'resolvido' || ticket.status === 'aguardando_escola') {
+    ticket.status = 'aberto';
+    ticket.queueEnteredAt = new Date();
+    ticket.assignedTo = null;
+  }
   ticket.resolvedAt = null;
   await ticket.save();
+  supportEvents.publishToStaff({ type: 'ticket.updated', ticketId: ticket._id, number: ticket.number, reason: 'school-reply' });
   res.json({ success: true, ticket: safeTicket(ticket) });
 });
 
@@ -180,9 +201,10 @@ exports.staffRejectEnrollment = asyncHandler(async (req, res) => {
 });
 
 exports.staffTickets = asyncHandler(async (req, res) => {
+  await backfillQueueTimes();
   const filter = {};
   if (req.query.status && ['aberto', 'em_atendimento', 'aguardando_escola', 'resolvido'].includes(req.query.status)) filter.status = req.query.status;
-  const items = await SchoolSupportTicket.find(filter).populate('school', 'name inep municipio').sort({ updatedAt: -1 }).limit(300).lean();
+  const items = await SchoolSupportTicket.find(filter).populate('school', 'name inep municipio').populate('assignedTo', 'name').sort({ queueEnteredAt: 1, createdAt: 1 }).limit(500).lean();
   res.json({ success: true, items: items.map(safeTicket) });
 });
 
@@ -196,6 +218,7 @@ exports.staffAddMessage = asyncHandler(async (req, res) => {
   ticket.lastStaffReplyAt = new Date();
   if (ticket.status !== 'resolvido') ticket.status = 'aguardando_escola';
   await ticket.save();
+  supportEvents.publishToStaff({ type: 'ticket.updated', ticketId: ticket._id, number: ticket.number, reason: 'staff-reply' });
   res.json({ success: true, ticket: safeTicket(ticket) });
 });
 
@@ -204,9 +227,14 @@ exports.staffUpdateStatus = asyncHandler(async (req, res) => {
   if (!['aberto', 'em_atendimento', 'aguardando_escola', 'resolvido'].includes(status)) throw new AppError('Situação inválida.', 400);
   const ticket = await SchoolSupportTicket.findById(req.params.id).populate('school', 'name inep municipio');
   if (!ticket) throw new AppError('Chamado não encontrado.', 404);
+  if (status === 'aberto' && ticket.status !== 'aberto') ticket.queueEnteredAt = new Date();
   ticket.status = status;
   ticket.resolvedAt = status === 'resolvido' ? new Date() : null;
+  if (status === 'em_atendimento') ticket.assignedTo = req.user._id;
+  if (status === 'aberto' || status === 'resolvido') ticket.assignedTo = null;
   await ticket.save();
+  await ticket.populate('assignedTo', 'name');
+  supportEvents.publishToStaff({ type: 'ticket.updated', ticketId: ticket._id, number: ticket.number, reason: 'status' });
   res.json({ success: true, ticket: safeTicket(ticket) });
 });
 
@@ -234,6 +262,7 @@ exports.addAttachment = asyncHandler(async (req, res) => {
   fs.writeFileSync(filePath, req.file.buffer, { flag: 'wx' });
   ticket.attachments.push({ name: path.basename(req.file.originalname).slice(0, 180), path: filePath, mimeType: req.file.mimetype, size: req.file.size, storage: 'local' });
   await ticket.save();
+  supportEvents.publishToStaff({ type: 'ticket.updated', ticketId: ticket._id, number: ticket.number, reason: 'attachment' });
   res.status(201).json({ success: true, ticket: safeTicket(ticket) });
 });
 
@@ -255,4 +284,63 @@ function isWithinSupportHours(now = new Date()) {
 }
 
 exports.hours = asyncHandler(async (_req, res) => res.json({ success: true, withinHours: isWithinSupportHours(), message: SUPPORT_WINDOW, timezone: 'America/Sao_Paulo' }));
+exports.branding = asyncHandler(async (_req, res) => {
+  const settings = await AppSettings.findOne({ key: 'global' }).select('branding.appName assets.logo.url').lean();
+  res.set('Cache-Control', 'public, max-age=60');
+  res.json({ success: true, branding: { appName: settings?.branding?.appName || 'Atendimento GestorWeb', logoUrl: settings?.assets?.logo?.url || '' } });
+});
+exports.staffEvents = (req, res) => {
+  res.status(200);
+  res.set({
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  });
+  if (typeof res.flushHeaders === 'function') res.flushHeaders();
+  supportEvents.addStaffClient(res);
+};
+
+exports.staffReport = asyncHandler(async (req, res) => {
+  const match = {};
+  if (req.query.from || req.query.to) {
+    match.createdAt = {};
+    if (req.query.from) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(req.query.from))) throw new AppError('Data inicial inválida.', 400);
+      const from = new Date(`${req.query.from}T00:00:00-03:00`);
+      if (Number.isNaN(from.getTime())) throw new AppError('Data inicial inválida.', 400);
+      match.createdAt.$gte = from;
+    }
+    if (req.query.to) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(req.query.to))) throw new AppError('Data final inválida.', 400);
+      const to = new Date(`${req.query.to}T23:59:59.999-03:00`);
+      if (Number.isNaN(to.getTime())) throw new AppError('Data final inválida.', 400);
+      match.createdAt.$lte = to;
+    }
+    if (match.createdAt.$gte && match.createdAt.$lte && match.createdAt.$gte > match.createdAt.$lte) throw new AppError('O período informado é inválido.', 400);
+  }
+  const [total, byStatus, bySchool, resolution] = await Promise.all([
+    SchoolSupportTicket.countDocuments(match),
+    SchoolSupportTicket.aggregate([{ $match: match }, { $group: { _id: '$status', count: { $sum: 1 } } }]),
+    SchoolSupportTicket.aggregate([
+      { $match: match }, { $group: { _id: '$school', count: { $sum: 1 } } },
+      { $sort: { count: -1 } }, { $limit: 20 },
+      { $lookup: { from: 'schools', localField: '_id', foreignField: '_id', as: 'school' } },
+      { $unwind: { path: '$school', preserveNullAndEmptyArrays: true } },
+      { $project: { _id: 0, school: '$school.name', inep: '$school.inep', count: 1 } },
+    ]),
+    SchoolSupportTicket.aggregate([
+      { $match: { ...match, status: 'resolvido', resolvedAt: { $ne: null } } },
+      { $project: { durationHours: { $divide: [{ $subtract: ['$resolvedAt', '$createdAt'] }, 3600000] } } },
+      { $group: { _id: null, averageHours: { $avg: '$durationHours' } } },
+    ]),
+  ]);
+  const statusCounts = { aberto: 0, em_atendimento: 0, aguardando_escola: 0, resolvido: 0 };
+  byStatus.forEach(({ _id, count }) => { if (Object.hasOwn(statusCounts, _id)) statusCounts[_id] = count; });
+  res.json({ success: true, report: {
+    total, byStatus: statusCounts, bySchool,
+    averageResolutionHours: Math.round((resolution[0]?.averageHours || 0) * 10) / 10,
+    generatedAt: new Date().toISOString(),
+  } });
+});
 exports.isWithinSupportHours = isWithinSupportHours;
