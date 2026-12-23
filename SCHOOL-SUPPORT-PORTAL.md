@@ -34,6 +34,8 @@ A aba **Relatórios** oferece filtro por período, totais por situação, média
 - O token escolar tem claim e audiência próprios; o middleware interno rejeita tokens do portal escolar.
 - Cada consulta escolar é filtrada pelo ID da escola associada à conta.
 - Anexos do canal são guardados em `school-support-private` (fora da pasta estática `/uploads`) e só são entregues por rota autenticada e autorizada.
+- Ao completar 30 dias em situação **Resolvido**, os anexos são apagados automaticamente; o chamado e as mensagens permanecem, com indicação de que o arquivo expirou. Se o chamado for reaberto antes do prazo, a contagem é cancelada e reinicia no próximo encerramento.
+- A limpeza roda na inicialização do backend e depois a cada seis horas; exclusões interrompidas ficam pendentes para nova tentativa.
 - O volume/pasta privada deve ser persistente e protegido por backup no servidor de produção. Em hospedagem efêmera, configure um volume persistente antes de habilitar anexos.
 - O portal coleta nome, WhatsApp e função opcional; data de nascimento não foi incluída por não haver necessidade definida.
 - A API possui limites de tentativas nas rotas públicas de cadastro, login e ativação.

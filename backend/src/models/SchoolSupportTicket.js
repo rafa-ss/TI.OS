@@ -30,6 +30,8 @@ const ticketSchema = new mongoose.Schema({
   archivedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   messages: { type: [messageSchema], default: [] },
   attachments: { type: [attachmentSchema], default: [] },
+  attachmentsPurgePending: { type: Boolean, default: false },
+  attachmentsPurgedAt: { type: Date, default: null },
   lastSchoolReplyAt: { type: Date, default: null },
   lastStaffReplyAt: { type: Date, default: null },
   resolvedAt: { type: Date, default: null },
@@ -38,5 +40,6 @@ const ticketSchema = new mongoose.Schema({
 ticketSchema.index({ school: 1, updatedAt: -1 });
 ticketSchema.index({ status: 1, queueEnteredAt: 1, createdAt: 1 });
 ticketSchema.index({ status: 1, updatedAt: -1 });
+ticketSchema.index({ status: 1, resolvedAt: 1, attachmentsPurgePending: 1 });
 
 module.exports = mongoose.model('SchoolSupportTicket', ticketSchema);

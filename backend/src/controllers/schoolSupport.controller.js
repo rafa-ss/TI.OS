@@ -100,6 +100,7 @@ function applySchoolReplyState(ticket, updatedAt) {
     else { ticket.status = 'aberto'; ticket.queueEnteredAt = updatedAt; }
   }
   ticket.resolvedAt = null;
+  ticket.attachmentsPurgedAt = null;
 }
 
 function publishTicketToSchool(ticket, type = 'ticket.updated', reason = '') {
@@ -468,8 +469,10 @@ exports.staffUpdateStatus = asyncHandler(async (req, res) => {
       throw new AppError('Inicie o atendimento antes de aguardar uma resposta da escola.', 400);
     }
     if (status === 'aberto' && ticket.status !== 'aberto') ticket.queueEnteredAt = new Date();
+    const wasResolved = ticket.status === 'resolvido';
     ticket.status = status;
-    ticket.resolvedAt = status === 'resolvido' ? new Date() : null;
+    ticket.resolvedAt = status === 'resolvido' ? (wasResolved ? (ticket.resolvedAt || new Date()) : new Date()) : null;
+    if (status !== 'resolvido') ticket.attachmentsPurgedAt = null;
     if (status === 'em_atendimento' && !ticket.assignedTo) ticket.assignedTo = req.user._id;
     if (status === 'aberto') ticket.assignedTo = null;
     await ticket.save();
@@ -499,8 +502,10 @@ exports.addAttachment = asyncHandler(async (req, res) => {
   if (req.schoolAccount) filter.school = req.schoolAccount.school._id;
   let ticket = await SchoolSupportTicket.findOne(filter);
   if (!ticket) throw new AppError('Chamado não encontrado.', 404);
+  if (req.user) ensureStaffTicketEditable(ticket, req.user);
+  if (ticket.attachmentsPurgePending) throw new AppError('Os anexos expirados deste chamado estão sendo removidos. Tente novamente em instantes.', 409);
   if (req.user) {
-    ensureStaffTicketEditable(ticket, req.user);
+    if (ticket.status === 'resolvido') throw new AppError('Reabra o chamado antes de enviar um novo anexo.', 409);
     ticket = await claimTicketForStaff(ticket, req.user);
   }
   if (ticket.attachments.length >= 10) throw new AppError('Limite de 10 anexos por chamado atingido.', 400);

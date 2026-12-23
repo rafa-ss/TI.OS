@@ -7,6 +7,7 @@ const User = require('./models/User');
 const SUPER_ADMIN_EMAIL = 'rafasantos.tec@gmail.com';
 const { ensureAdmin, ensureDefaultKits, syncTermCounters, syncAllStations, backfillOrderDueDates } = require('./utils/seed');
 const { run: renumberTerms } = require('./utils/renumberTerms2026');
+const { startSchoolSupportRetention } = require('./services/schoolSupportRetention.service');
 
 async function ensureSuperAdmin() {
   // Normaliza qualquer concessão antiga e promove a conta predefinida sem
@@ -47,6 +48,7 @@ async function bootstrap() {
   await connectDatabase();
 
   if (mongoose.connection.readyState === 1) {
+    startSchoolSupportRetention();
     try {
       await ensureAdmin();
       await ensureSuperAdmin();
