@@ -29,6 +29,10 @@ A conversa abre em uma página própria (`/atendimento-gestorweb/chamados/:id`) 
 
 A aba **Relatórios** oferece filtro por período, totais por situação, média de tempo de resolução e até 20 escolas com maior volume; permite exportar CSV. O botão de copiar link permanece disponível para divulgar o portal escolar.
 
+## Confirmação de encerramento
+
+Um chamado ativo já impede a abertura de outro; o portal informa qual chamado precisa ser concluído. O botão **Encerrar chamado** só aparece depois que o técnico seleciona **Mensagem final** e envia explicitamente a resposta. Se a escola responder em vez de encerrar, o pedido de confirmação some e o atendimento continua, mas a abertura de novos chamados permanece bloqueada até o chamado ser encerrado pela escola ou pela equipe. Uma nova mensagem final reapresenta o botão. O bloqueio também é aplicado no backend, não apenas na interface. O endpoint escolar autenticado é `POST /api/v1/school-support/portal/tickets/:id/close` e só aceita o encerramento quando a equipe solicitou confirmação.
+
 ## Segurança e dados
 
 - O token escolar tem claim e audiência próprios; o middleware interno rejeita tokens do portal escolar.

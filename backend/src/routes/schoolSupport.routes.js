@@ -20,6 +20,7 @@ router.get('/portal/me', ctrl.me);
 router.get('/portal/tickets', ctrl.schoolTickets);
 router.post('/portal/tickets', ctrl.schoolCreateTicket);
 router.post('/portal/tickets/:id/messages', ctrl.schoolAddMessage);
+router.post('/portal/tickets/:id/close', ctrl.schoolCloseTicket);
 router.post('/portal/tickets/:id/attachments', upload.single('file'), ctrl.addAttachment);
 router.get('/portal/tickets/:id/attachments/:fileId', ctrl.getAttachment);
 

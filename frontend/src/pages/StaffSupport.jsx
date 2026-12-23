@@ -49,6 +49,7 @@ export default function StaffSupport() {
   const [archivedTickets, setArchivedTickets] = useState([]);
   const [selected, setSelected] = useState(null);
   const [reply, setReply] = useState('');
+  const [requestsSchoolClosure, setRequestsSchoolClosure] = useState(false);
   const [staffAttachment, setStaffAttachment] = useState(null);
   const [busy, setBusy] = useState(false);
   const [activation, setActivation] = useState(null);
@@ -231,6 +232,7 @@ export default function StaffSupport() {
       toast.success(`Chamado movido para ${STATUS_LABELS[status]}.`);
       if (status === 'resolvido' && ticketId === ticket._id) {
         setReply('');
+        setRequestsSchoolClosure(false);
         setStaffAttachment(null);
         navigate('/atendimento-gestorweb', { replace: true });
       }
@@ -281,10 +283,11 @@ export default function StaffSupport() {
         attachmentSent = true;
       }
       if (text) {
-        const { data } = await api.post(`/school-support/staff/tickets/${selected._id}/messages`, { text });
+        const { data } = await api.post(`/school-support/staff/tickets/${selected._id}/messages`, { text, requestSchoolClosure: requestsSchoolClosure });
         setSelected(data.ticket);
       }
       setReply('');
+      setRequestsSchoolClosure(false);
       setStaffAttachment(null);
       await load();
       toast.success(text && attachmentSent ? 'Mensagem e anexo enviados à escola.' : text ? 'Resposta enviada à escola.' : 'Anexo enviado à escola.');
@@ -328,7 +331,7 @@ export default function StaffSupport() {
 
   if (ticketId) return <TicketDetailPage
     ticket={selected} busy={busy} readOnly={isAdmin} reply={reply} setReply={setReply} staffAttachment={staffAttachment} setStaffAttachment={setStaffAttachment}
-    onClose={() => { setReply(''); navigate('/atendimento-gestorweb'); }}
+    onClose={() => { setReply(''); setRequestsSchoolClosure(false); setStaffAttachment(null); navigate('/atendimento-gestorweb'); }}
     onStatus={(status) => selected && changeStatus(selected, status)}
     onStart={() => selected && changeStatus(selected, 'em_atendimento')}
     onCloseTicket={() => selected && changeStatus(selected, 'resolvido')}
@@ -430,7 +433,7 @@ function TicketDetailPage({ ticket, busy, readOnly, reply, setReply, staffAttach
           return <div key={message._id} className={`flex ${fromStaff ? 'justify-end' : 'justify-start'}`}><article className={`w-full max-w-[92%] rounded-2xl border px-4 py-4 shadow-sm sm:max-w-[85%] sm:px-5 ${fromStaff ? 'border-blue-200 bg-blue-50 dark:border-blue-900 dark:bg-blue-950/40' : 'border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900'}`}><div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-black/[.06] pb-2.5 dark:border-white/[.08]"><div className="flex flex-wrap items-center gap-2"><b className="text-sm font-bold text-slate-900 dark:text-white">{message.authorName}</b>{fromStaff && <span className="rounded-md bg-blue-700 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-white">Equipe</span>}</div><time className="text-[11px] text-slate-500">{stamp(message.createdAt)}</time></div>{displayText && <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-7 text-slate-700 dark:text-slate-200 sm:text-[15px]">{displayText}</p>}{attachment && <SupportAttachmentPreview file={attachment} client={api} endpoint={`/school-support/staff/tickets/${ticket._id}/attachments/${attachment._id}`}/>}</article></div>;
         })}</div>
         {looseAttachments.length > 0 && <div className="border-t border-slate-100 px-5 py-4 dark:border-slate-800 sm:px-6"><h3 className="mb-3 text-xs font-bold uppercase tracking-wide text-slate-500">Anexos</h3><div className="flex flex-wrap gap-3">{looseAttachments.map((file) => <SupportAttachmentPreview key={file._id} file={file} client={api} endpoint={`/school-support/staff/tickets/${ticket._id}/attachments/${file._id}`}/>)}</div></div>}
-        {!readOnly && !ticket.archivedAt && <form onSubmit={onReply} className="sticky bottom-2 z-10 border-t border-slate-100 bg-white/95 p-4 shadow-[0_-8px_24px_rgba(15,23,42,.06)] backdrop-blur dark:border-slate-800 dark:bg-slate-900/95 sm:p-5"><label className="mb-2 block text-sm font-bold text-slate-800 dark:text-slate-100" htmlFor="support-reply">Responder à escola</label><textarea id="support-reply" lang="pt-BR" spellCheck={true} autoCorrect="on" autoCapitalize="sentences" className="input resize-y text-sm leading-6" rows={4} maxLength={5000} value={reply} onChange={(event) => setReply(autoCorrectPtBr(event.target.value))} placeholder="Escreva uma resposta clara para a escola..."/><PtBrGrammarSuggestion text={reply} onApply={setReply}/><div className="mt-3 flex flex-wrap items-center gap-2"><label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"><Paperclip size={14}/> Anexar arquivo<input key={staffAttachment?.name || 'empty'} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" className="sr-only" onChange={(event) => setStaffAttachment(event.target.files?.[0] || null)}/></label>{staffAttachment && <span className="max-w-56 truncate text-[11px] text-slate-500">{staffAttachment.name}</span>}<button type="button" disabled={busy} onClick={() => { if (reply.trim() && !window.confirm('Substituir o texto atual pela mensagem final pronta?')) return; setReply(FINAL_RESPONSE_TEMPLATE); }} className="btn-secondary"><MessageCircle size={14}/> Mensagem final</button></div><div className="mt-3 flex flex-wrap items-center justify-between gap-3"><p className="text-[11px] text-slate-500">A mensagem e o anexo serão registrados no histórico do chamado.</p><button disabled={busy || (!reply.trim() && !staffAttachment)} className="btn-primary px-5"><Send size={15}/>{busy ? 'Enviando...' : 'Enviar'}</button></div></form>}
+        {!readOnly && !ticket.archivedAt && <form onSubmit={onReply} className="sticky bottom-2 z-10 border-t border-slate-100 bg-white/95 p-4 shadow-[0_-8px_24px_rgba(15,23,42,.06)] backdrop-blur dark:border-slate-800 dark:bg-slate-900/95 sm:p-5"><label className="mb-2 block text-sm font-bold text-slate-800 dark:text-slate-100" htmlFor="support-reply">Responder à escola</label><textarea id="support-reply" lang="pt-BR" spellCheck={true} autoCorrect="on" autoCapitalize="sentences" className="input resize-y text-sm leading-6" rows={4} maxLength={5000} value={reply} onChange={(event) => { const value = autoCorrectPtBr(event.target.value); setReply(value); if (!value.trim()) setRequestsSchoolClosure(false); }} placeholder="Escreva uma resposta clara para a escola..."/><PtBrGrammarSuggestion text={reply} onApply={setReply}/><div className="mt-3 flex flex-wrap items-center gap-2"><label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"><Paperclip size={14}/> Anexar arquivo<input key={staffAttachment?.name || 'empty'} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" className="sr-only" onChange={(event) => setStaffAttachment(event.target.files?.[0] || null)}/></label>{staffAttachment && <span className="max-w-56 truncate text-[11px] text-slate-500">{staffAttachment.name}</span>}<button type="button" disabled={busy} onClick={() => { if (reply.trim() && !window.confirm('Substituir o texto atual pela mensagem final pronta?')) return; setReply(FINAL_RESPONSE_TEMPLATE); setRequestsSchoolClosure(true); }} className="btn-secondary"><MessageCircle size={14}/> Mensagem final</button></div><div className="mt-3 flex flex-wrap items-center justify-between gap-3"><p className="text-[11px] text-slate-500">A mensagem e o anexo serão registrados no histórico do chamado.</p><button disabled={busy || (!reply.trim() && !staffAttachment)} className="btn-primary px-5"><Send size={15}/>{busy ? 'Enviando...' : 'Enviar'}</button></div></form>}
       </section>
 
       <aside className="space-y-4 xl:sticky xl:top-5">

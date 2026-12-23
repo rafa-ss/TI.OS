@@ -5,6 +5,7 @@ const messageSchema = new mongoose.Schema({
   authorName: { type: String, required: true, maxlength: 120 },
   staffUser: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   attachmentId: { type: mongoose.Schema.Types.ObjectId, default: null },
+  requestsClosure: { type: Boolean, default: false },
   text: { type: String, required: true, maxlength: 5000 },
 }, { timestamps: true });
 
@@ -35,11 +36,15 @@ const ticketSchema = new mongoose.Schema({
   lastSchoolReplyAt: { type: Date, default: null },
   lastStaffReplyAt: { type: Date, default: null },
   resolvedAt: { type: Date, default: null },
+  resolvedBy: { type: String, enum: ['staff', 'school'], default: null },
+  closureRequestedAt: { type: Date, default: null, index: true },
+  closureRequestedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
 }, { timestamps: true });
 
 ticketSchema.index({ school: 1, updatedAt: -1 });
 ticketSchema.index({ status: 1, queueEnteredAt: 1, createdAt: 1 });
 ticketSchema.index({ status: 1, updatedAt: -1 });
 ticketSchema.index({ status: 1, resolvedAt: 1, attachmentsPurgePending: 1 });
+ticketSchema.index({ school: 1, status: 1, archivedAt: 1 });
 
 module.exports = mongoose.model('SchoolSupportTicket', ticketSchema);

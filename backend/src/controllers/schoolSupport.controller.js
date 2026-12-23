@@ -52,6 +52,7 @@ const safeTicket = (ticket) => {
   const value = ticket?.toObject ? ticket.toObject() : { ...ticket };
   value.attachments = (value.attachments || []).map((file) => ({ _id: file._id, name: file.name, mimeType: file.mimeType, size: file.size, createdAt: file.createdAt }));
   delete value.priority;
+  delete value.closureRequestedBy;
   return value;
 };
 function getStaffVisibilityFilter(user) {
@@ -100,7 +101,10 @@ function applySchoolReplyState(ticket, updatedAt) {
     else { ticket.status = 'aberto'; ticket.queueEnteredAt = updatedAt; }
   }
   ticket.resolvedAt = null;
+  ticket.resolvedBy = null;
   ticket.attachmentsPurgedAt = null;
+  ticket.closureRequestedAt = null;
+  ticket.closureRequestedBy = null;
 }
 
 function publishTicketToSchool(ticket, type = 'ticket.updated', reason = '') {
@@ -229,6 +233,11 @@ exports.schoolCreateTicket = asyncHandler(async (req, res) => {
   if (subject.length < 5 || subject.length > 180) throw new AppError('O assunto deve ter de 5 a 180 caracteres.', 400);
   if (!moduleName || moduleName.length > 120) throw new AppError('Selecione ou informe o módulo do GestorWeb.', 400);
   if (description.length < 10 || description.length > 5000) throw new AppError('A descrição deve ter de 10 a 5000 caracteres.', 400);
+  const pendingClosure = await SchoolSupportTicket.findOne({
+    school: req.schoolAccount.school._id,
+    status: { $ne: 'resolvido' },
+  }).select('number').lean();
+  if (pendingClosure) throw new AppError(`O chamado ${pendingClosure.number} ainda está em andamento e precisa ser encerrado antes de abrir outro chamado.`, 409);
   const number = `GW-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
   const ticket = await SchoolSupportTicket.create({
     number, school: req.schoolAccount.school._id, account: req.schoolAccount._id,
@@ -250,6 +259,23 @@ exports.schoolAddMessage = asyncHandler(async (req, res) => {
   await ticket.save();
   supportEvents.publishToStaff({ type: 'ticket.updated', ticketId: ticket._id, number: ticket.number, status: ticket.status, assignedTo: ticket.assignedTo, reason: 'school-reply' });
   res.json({ success: true, ticket: safeTicket(ticket) });
+});
+
+exports.schoolCloseTicket = asyncHandler(async (req, res) => {
+  const ticket = await SchoolSupportTicket.findOne({ _id: req.params.id, school: req.schoolAccount.school._id, archivedAt: null });
+  if (!ticket) throw new AppError('Chamado não encontrado.', 404);
+  if (ticket.status === 'resolvido') throw new AppError('Este chamado já foi encerrado.', 409);
+  if (!ticket.closureRequestedAt) throw new AppError('A equipe ainda não solicitou o encerramento deste chamado.', 409);
+
+  ticket.status = 'resolvido';
+  ticket.resolvedAt = new Date();
+  ticket.resolvedBy = 'school';
+  ticket.closureRequestedAt = null;
+  ticket.closureRequestedBy = null;
+  await ticket.save();
+  supportEvents.publishToStaff({ type: 'ticket.updated', ticketId: ticket._id, number: ticket.number, status: ticket.status, assignedTo: ticket.assignedTo, reason: 'school-closed' });
+  publishTicketToSchool(ticket, 'ticket.updated', 'school-closed');
+  res.json({ success: true, message: 'Chamado encerrado pela escola.', ticket: safeTicket(ticket) });
 });
 
 exports.staffDashboardNotifications = asyncHandler(async (req, res) => {
@@ -428,18 +454,27 @@ exports.staffPermanentlyDeleteTicket = asyncHandler(async (req, res) => {
 exports.staffAddMessage = asyncHandler(async (req, res) => {
   const text = String(req.body.text || '').trim();
   if (!text || text.length > 5000) throw new AppError('A resposta deve ter de 1 a 5000 caracteres.', 400);
+  const requestsClosure = req.body.requestSchoolClosure === true;
   let ticket = await SchoolSupportTicket.findById(req.params.id).populate('school', 'name inep municipio');
   if (!ticket) throw new AppError('Chamado não encontrado.', 404);
   ensureStaffTicketEditable(ticket, req.user);
   if (ticket.archivedAt) throw new AppError('Restaure o chamado antes de enviar uma resposta.', 409);
+  if (requestsClosure && ticket.status === 'resolvido') throw new AppError('Reabra o chamado antes de solicitar o encerramento pela escola.', 409);
   ticket = await claimTicketForStaff(ticket, req.user);
   const author = await User.findById(req.user._id).select('name');
-  ticket.messages.push({ authorType: 'staff', authorName: author?.name || 'Equipe de atendimento', staffUser: req.user._id, text });
+  ticket.messages.push({ authorType: 'staff', authorName: author?.name || 'Equipe de atendimento', staffUser: req.user._id, requestsClosure, text });
   ticket.lastStaffReplyAt = new Date();
+  if (requestsClosure) {
+    ticket.closureRequestedAt = new Date();
+    ticket.closureRequestedBy = req.user._id;
+  } else {
+    ticket.closureRequestedAt = null;
+    ticket.closureRequestedBy = null;
+  }
   if (ticket.status !== 'resolvido') ticket.status = 'aguardando_escola';
   await ticket.save();
-  supportEvents.publishToStaff({ type: 'ticket.updated', ticketId: ticket._id, number: ticket.number, status: ticket.status, assignedTo: ticket.assignedTo, reason: 'staff-reply' });
-  publishTicketToSchool(ticket, 'ticket.updated', 'staff-reply');
+  supportEvents.publishToStaff({ type: 'ticket.updated', ticketId: ticket._id, number: ticket.number, status: ticket.status, assignedTo: ticket.assignedTo, reason: requestsClosure ? 'closure-requested' : 'staff-reply' });
+  publishTicketToSchool(ticket, 'ticket.updated', requestsClosure ? 'closure-requested' : 'staff-reply');
   res.json({ success: true, ticket: safeTicket(ticket) });
 });
 
@@ -459,7 +494,7 @@ exports.staffUpdateStatus = asyncHandler(async (req, res) => {
   if (status === 'em_atendimento' && !ticket.assignedTo) {
     const claimed = await SchoolSupportTicket.findOneAndUpdate(
       { _id: ticket._id, status: ticket.status, archivedAt: null, $or: [{ assignedTo: null }, { assignedTo: { $exists: false } }] },
-      { $set: { status: 'em_atendimento', assignedTo: req.user._id, resolvedAt: null } },
+      { $set: { status: 'em_atendimento', assignedTo: req.user._id, resolvedAt: null, resolvedBy: null, closureRequestedAt: null, closureRequestedBy: null } },
       { new: true }
     ).populate('school', 'name inep municipio').populate('assignedTo', 'name');
     if (!claimed) throw new AppError('Outro profissional já assumiu este chamado. Atualize a fila.', 409);
@@ -472,6 +507,9 @@ exports.staffUpdateStatus = asyncHandler(async (req, res) => {
     const wasResolved = ticket.status === 'resolvido';
     ticket.status = status;
     ticket.resolvedAt = status === 'resolvido' ? (wasResolved ? (ticket.resolvedAt || new Date()) : new Date()) : null;
+    ticket.resolvedBy = status === 'resolvido' ? 'staff' : null;
+    ticket.closureRequestedAt = null;
+    ticket.closureRequestedBy = null;
     if (status !== 'resolvido') ticket.attachmentsPurgedAt = null;
     if (status === 'em_atendimento' && !ticket.assignedTo) ticket.assignedTo = req.user._id;
     if (status === 'aberto') ticket.assignedTo = null;
@@ -523,6 +561,8 @@ exports.addAttachment = asyncHandler(async (req, res) => {
   } else {
     ticket.messages.push({ authorType: 'staff', authorName: req.user?.name || 'Equipe de atendimento', staffUser: req.user?._id || null, attachmentId: ticketAttachment._id, text: `Anexou o arquivo: ${attachmentName}` });
     ticket.lastStaffReplyAt = uploadedAt;
+    ticket.closureRequestedAt = null;
+    ticket.closureRequestedBy = null;
     if (ticket.status !== 'resolvido') ticket.status = 'aguardando_escola';
   }
   try { await ticket.save(); }
