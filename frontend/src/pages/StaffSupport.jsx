@@ -279,10 +279,19 @@ export default function StaffSupport() {
   }
 
   async function openAttachment(file) {
+    // Reserve the tab during the user click; opening it after the network request is often blocked by browsers.
+    const preview = window.open('about:blank', '_blank');
+    if (!preview) { toast.error('Permita a abertura de nova aba para visualizar o arquivo.'); return; }
+    preview.document.title = 'Carregando anexo…';
     try {
       const { data } = await api.get(`/school-support/staff/tickets/${selected._id}/attachments/${file._id}`, { responseType: 'blob' });
-      const url = URL.createObjectURL(data); window.open(url, '_blank', 'noopener'); setTimeout(() => URL.revokeObjectURL(url), 60000);
-    } catch (err) { toast.error(errorMessage(err, 'Não foi possível abrir o arquivo.')); }
+      const url = URL.createObjectURL(data);
+      preview.location.href = url;
+      setTimeout(() => URL.revokeObjectURL(url), 5 * 60 * 1000);
+    } catch (err) {
+      preview.close();
+      toast.error(errorMessage(err, 'Não foi possível abrir o arquivo.'));
+    }
   }
   function exportReport() {
     if (!report) return;

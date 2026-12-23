@@ -191,10 +191,19 @@ export default function SchoolPortal() {
     finally { setBusy(false); }
   }
   async function openAttachment(ticket, file) {
+    // Open synchronously inside the click handler so popup blockers do not discard the tab after the API request.
+    const preview = window.open('about:blank', '_blank');
+    if (!preview) { toast.error('Permita a abertura de nova aba para visualizar o anexo.'); return; }
+    preview.document.title = 'Carregando anexo…';
     try {
       const { data } = await api.get(`/school-support/portal/tickets/${ticket._id}/attachments/${file._id}`, { responseType: 'blob' });
-      const url = URL.createObjectURL(data); window.open(url, '_blank', 'noopener'); setTimeout(() => URL.revokeObjectURL(url), 60000);
-    } catch (error) { toast.error(errorText(error, 'Não foi possível abrir o anexo.')); }
+      const url = URL.createObjectURL(data);
+      preview.location.href = url;
+      setTimeout(() => URL.revokeObjectURL(url), 5 * 60 * 1000);
+    } catch (error) {
+      preview.close();
+      toast.error(errorText(error, 'Não foi possível abrir o anexo.'));
+    }
   }
 
   const visibleTickets = useMemo(() => tickets.filter((item) => `${item.number} ${item.subject} ${item.module}`.toLowerCase().includes(search.toLowerCase())), [tickets, search]);
