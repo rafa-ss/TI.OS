@@ -66,6 +66,30 @@ function ensureStaffTicketAccess(ticket, user) {
   if (assignedId !== user._id.toString()) throw new AppError('Este chamado está sendo atendido por outro técnico.', 404);
 }
 
+async function claimTicketForStaff(ticket, user) {
+  if (ticket.assignedTo) return ticket;
+  const claimed = await SchoolSupportTicket.findOneAndUpdate(
+    { _id: ticket._id, archivedAt: null, status: ticket.status, $or: [{ assignedTo: null }, { assignedTo: { $exists: false } }] },
+    { $set: { assignedTo: user._id } },
+    { new: true }
+  ).populate('school', 'name inep municipio');
+  if (!claimed) throw new AppError('Outro profissional já assumiu este chamado. Atualize a fila.', 409);
+  return claimed;
+}
+
+function applySchoolReplyState(ticket, updatedAt) {
+  ticket.lastSchoolReplyAt = updatedAt;
+  if (ticket.status === 'resolvido') {
+    ticket.status = 'aberto';
+    ticket.queueEnteredAt = updatedAt;
+    ticket.assignedTo = null;
+  } else if (ticket.status === 'aguardando_escola' || (ticket.status === 'aberto' && ticket.assignedTo)) {
+    if (ticket.assignedTo) ticket.status = 'em_atendimento';
+    else { ticket.status = 'aberto'; ticket.queueEnteredAt = updatedAt; }
+  }
+  ticket.resolvedAt = null;
+}
+
 function publishTicketToSchool(ticket, type = 'ticket.updated', reason = '') {
   const schoolId = ticket.school?._id?.toString() || ticket.school?.toString();
   if (!schoolId) return;
@@ -209,13 +233,7 @@ exports.schoolAddMessage = asyncHandler(async (req, res) => {
   const ticket = await SchoolSupportTicket.findOne({ _id: req.params.id, school: req.schoolAccount.school._id, archivedAt: null });
   if (!ticket) throw new AppError('Chamado não encontrado.', 404);
   ticket.messages.push({ authorType: 'school', authorName: req.schoolAccount.fullName, text });
-  ticket.lastSchoolReplyAt = new Date();
-  if (ticket.status === 'resolvido' || ticket.status === 'aguardando_escola') {
-    ticket.status = 'aberto';
-    ticket.queueEnteredAt = new Date();
-    ticket.assignedTo = null;
-  }
-  ticket.resolvedAt = null;
+  applySchoolReplyState(ticket, new Date());
   await ticket.save();
   supportEvents.publishToStaff({ type: 'ticket.updated', ticketId: ticket._id, number: ticket.number, status: ticket.status, assignedTo: ticket.assignedTo, reason: 'school-reply' });
   res.json({ success: true, ticket: safeTicket(ticket) });
@@ -224,7 +242,7 @@ exports.schoolAddMessage = asyncHandler(async (req, res) => {
 exports.staffDashboardNotifications = asyncHandler(async (req, res) => {
   const visibleTickets = getStaffVisibilityFilter(req.user);
   const [newTickets, schoolReplies, pendingEnrollments] = await Promise.all([
-    SchoolSupportTicket.countDocuments({ ...visibleTickets, status: 'aberto' }),
+    SchoolSupportTicket.countDocuments({ ...visibleTickets, status: 'aberto', lastSchoolReplyAt: null, lastStaffReplyAt: null }),
     SchoolSupportTicket.countDocuments({
       ...visibleTickets,
       lastSchoolReplyAt: { $ne: null },
@@ -383,16 +401,17 @@ exports.staffPermanentlyDeleteTicket = asyncHandler(async (req, res) => {
   await SchoolSupportTicket.deleteOne({ _id: ticket._id, archivedAt: { $ne: null } });
   if (storedAttachmentIds.length) await SchoolSupportAttachment.deleteMany({ _id: { $in: storedAttachmentIds }, ticket: ticket._id });
   supportEvents.publishToStaff(event);
-  res.json({ success: true, message: 'Chamado e seus anexos locais foram apagados permanentemente.' });
+  res.json({ success: true, message: 'Chamado e seus anexos foram apagados permanentemente.' });
 });
 
 exports.staffAddMessage = asyncHandler(async (req, res) => {
   const text = String(req.body.text || '').trim();
   if (!text || text.length > 5000) throw new AppError('A resposta deve ter de 1 a 5000 caracteres.', 400);
-  const ticket = await SchoolSupportTicket.findById(req.params.id).populate('school', 'name inep municipio');
+  let ticket = await SchoolSupportTicket.findById(req.params.id).populate('school', 'name inep municipio');
   if (!ticket) throw new AppError('Chamado não encontrado.', 404);
   ensureStaffTicketAccess(ticket, req.user);
   if (ticket.archivedAt) throw new AppError('Restaure o chamado antes de enviar uma resposta.', 409);
+  ticket = await claimTicketForStaff(ticket, req.user);
   const author = await User.findById(req.user._id).select('name');
   ticket.messages.push({ authorType: 'staff', authorName: author?.name || 'Equipe de atendimento', staffUser: req.user._id, text });
   ticket.lastStaffReplyAt = new Date();
@@ -411,12 +430,16 @@ exports.staffUpdateStatus = asyncHandler(async (req, res) => {
   ensureStaffTicketAccess(ticket, req.user);
   if (ticket.archivedAt) throw new AppError('Restaure o chamado antes de alterar sua situação.', 409);
 
-  // A transição de aberto para em atendimento é uma reivindicação atômica:
-  // somente um profissional consegue assumir se dois clicarem ao mesmo tempo.
-  if (status === 'em_atendimento' && ticket.status === 'aberto') {
+  const isAdminRole = ['admin', 'superadmin'].includes(req.user?.role);
+  if (status === 'aberto' && ticket.assignedTo && !isAdminRole) {
+    throw new AppError('O chamado pertence ao técnico responsável e não pode voltar à fila antes de ser encerrado.', 409);
+  }
+
+  // Claim any unassigned active call atomically; after assignment, only its owner can change it.
+  if (status === 'em_atendimento' && !ticket.assignedTo) {
     const claimed = await SchoolSupportTicket.findOneAndUpdate(
-      { _id: ticket._id, status: 'aberto', $or: [{ assignedTo: null }, { assignedTo: { $exists: false } }] },
-      { $set: { status: 'em_atendimento', assignedTo: req.user._id } },
+      { _id: ticket._id, status: ticket.status, archivedAt: null, $or: [{ assignedTo: null }, { assignedTo: { $exists: false } }] },
+      { $set: { status: 'em_atendimento', assignedTo: req.user._id, resolvedAt: null } },
       { new: true }
     ).populate('school', 'name inep municipio').populate('assignedTo', 'name');
     if (!claimed) throw new AppError('Outro profissional já assumiu este chamado. Atualize a fila.', 409);
@@ -455,9 +478,12 @@ exports.addAttachment = asyncHandler(async (req, res) => {
   if (!req.file || !SAFE_FILE_TYPES.has(req.file.mimetype)) throw new AppError('Envie imagem JPG, PNG, WEBP ou PDF.', 400);
   const filter = { _id: req.params.id, archivedAt: null };
   if (req.schoolAccount) filter.school = req.schoolAccount.school._id;
-  const ticket = await SchoolSupportTicket.findOne(filter);
+  let ticket = await SchoolSupportTicket.findOne(filter);
   if (!ticket) throw new AppError('Chamado não encontrado.', 404);
-  if (req.user) ensureStaffTicketAccess(ticket, req.user);
+  if (req.user) {
+    ensureStaffTicketAccess(ticket, req.user);
+    ticket = await claimTicketForStaff(ticket, req.user);
+  }
   if (ticket.attachments.length >= 10) throw new AppError('Limite de 10 anexos por chamado atingido.', 400);
   const attachmentName = path.basename(req.file.originalname).slice(0, 180);
   const storedAttachment = await SchoolSupportAttachment.create({
@@ -468,13 +494,7 @@ exports.addAttachment = asyncHandler(async (req, res) => {
   const uploadedAt = new Date();
   if (req.schoolAccount) {
     ticket.messages.push({ authorType: 'school', authorName: req.schoolAccount.fullName, text: `Anexou o arquivo: ${attachmentName}` });
-    ticket.lastSchoolReplyAt = uploadedAt;
-    if (ticket.status === 'resolvido' || ticket.status === 'aguardando_escola') {
-      ticket.status = 'aberto';
-      ticket.queueEnteredAt = uploadedAt;
-      ticket.assignedTo = null;
-      ticket.resolvedAt = null;
-    }
+    applySchoolReplyState(ticket, uploadedAt);
   } else {
     ticket.messages.push({ authorType: 'staff', authorName: req.user?.name || 'Equipe de atendimento', staffUser: req.user?._id || null, text: `Anexou o arquivo: ${attachmentName}` });
     ticket.lastStaffReplyAt = uploadedAt;

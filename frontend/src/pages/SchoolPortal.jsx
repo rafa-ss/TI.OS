@@ -109,6 +109,7 @@ export default function SchoolPortal() {
                 const event = JSON.parse(dataLine.slice(5).trim());
                 if (!event.type?.startsWith('ticket.')) continue;
                 if (event.type === 'ticket.updated' && event.reason === 'staff-reply') toast('A equipe respondeu ao seu chamado.', { icon: '💬' });
+                if (event.type === 'ticket.updated' && event.reason === 'staff-attachment') toast('A equipe enviou um anexo no chamado.', { icon: '📎' });
                 if (event.type === 'ticket.archived') toast('Um chamado foi arquivado pela equipe.', { icon: '📁' });
                 void refreshPortalTicket(event);
               } catch { /* Ignore malformed event frames. */ }
