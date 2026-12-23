@@ -45,7 +45,7 @@ function addSchoolClient(res, schoolId) {
 function publishToStaff(event) {
   const assignee = event.assignedTo?._id?.toString() || event.assignedTo?.toString() || null;
   for (const client of staffClients) {
-    const canSee = client.role === 'admin' || !assignee || assignee === client.userId;
+    const canSee = ['admin', 'superadmin'].includes(client.role) || !assignee || assignee === client.userId;
     if (canSee) send(client, event);
     else send(client, { type: 'ticket.removed', ticketId: event.ticketId });
   }

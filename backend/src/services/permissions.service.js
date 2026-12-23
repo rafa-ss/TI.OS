@@ -48,7 +48,8 @@ function permissionForRequest(req) {
   if (module === 'laboratories' && method === 'PUT' && path[1] === 'stations') action = 'update';
   if (module === 'staffReports' && path[0] === 'team-overview' || module === 'staffReports' && path[0] === 'team' && path[1] === 'pdf') action = 'manage';
   if (module === 'support' && path[0] === 'staff' && path.includes('reject')) action = 'enrollment';
-  if (module === 'support' && ((path[0] === 'staff' && ['block', 'unblock', 'restore', 'permanent'].includes(path[path.length - 1])) || path.includes('permanent') || path[0] === 'staff' && path[1] === 'archived-tickets')) action = 'manage';
+  if (module === 'support' && path[0] === 'staff' && path[1] === 'tickets' && ['restore', 'permanent'].includes(path[path.length - 1])) action = 'update';
+  if (module === 'support' && path[0] === 'staff' && path[1] === 'enrollments' && ['block', 'unblock'].includes(path[path.length - 1])) action = 'manage';
   if (module === 'internet' && ['address-proposal', 'address-confirmation'].includes(path[path.length - 1])) action = 'manage';
   if (module === 'equipment' && (path[0] === 'stock' && path[1] === 'check' || path[0] === 'stock' && path[1] === 'thresholds')) action = 'manage';
   return { module, action, key: `${module}.${action}` };

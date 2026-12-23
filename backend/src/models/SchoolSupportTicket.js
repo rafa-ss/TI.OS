@@ -4,6 +4,7 @@ const messageSchema = new mongoose.Schema({
   authorType: { type: String, enum: ['school', 'staff'], required: true },
   authorName: { type: String, required: true, maxlength: 120 },
   staffUser: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  attachmentId: { type: mongoose.Schema.Types.ObjectId, default: null },
   text: { type: String, required: true, maxlength: 5000 },
 }, { timestamps: true });
 
