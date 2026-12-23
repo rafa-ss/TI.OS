@@ -9,7 +9,7 @@ const messageSchema = new mongoose.Schema({
 
 const attachmentSchema = new mongoose.Schema({
   name: String, url: String, path: String,
-  storage: { type: String, enum: ['supabase', 'local'], default: 'local' },
+  storage: { type: String, enum: ['supabase', 'local', 'database'], default: 'local' },
   mimeType: String, size: Number,
 }, { timestamps: true });
 

@@ -10,6 +10,7 @@ const School = require('../models/School');
 const User = require('../models/User');
 const SchoolPortalAccount = require('../models/SchoolPortalAccount');
 const SchoolSupportTicket = require('../models/SchoolSupportTicket');
+const SchoolSupportAttachment = require('../models/SchoolSupportAttachment');
 const AppSettings = require('../models/AppSettings');
 const supportEvents = require('../services/schoolSupportEvents.service');
 const { ensurePrimaryUploadDir } = require('../utils/uploadPaths');
@@ -82,6 +83,17 @@ function publishEnrollmentChange(account, type = 'enrollment.updated') {
     updatedAt: new Date().toISOString(),
   });
 }
+
+const GESTORWEB_MODULE_LABELS = Object.freeze({
+  'academico-escola': 'Escola', 'academico-quadro-funcional': 'Quadro Funcional',
+  'academico-aluno': 'Aluno', 'academico-calendario-escolar': 'Calendário Escolar',
+  'academico-central-matriculas': 'Central de Matrículas', 'academico-turmas': 'Turmas',
+  'academico-horario-aula': 'Horário de Aula', 'academico-censo-escolar': 'Censo Escolar',
+  'academico-historico-escolar': 'Histórico Escolar', 'academico-docs-relatorios': 'Docs & Relatórios',
+  'diario-frequencia': 'Frequência', 'diario-conteudos': 'Conteúdos',
+  'diario-ocorrencias': 'Ocorrências', 'diario-notas': 'Notas',
+  'diario-conceitos': 'Conceitos', 'diario-parecer-relatorio': 'Parecer/Relatório',
+});
 
 function setEventStreamHeaders(res) {
   res.status(200);
@@ -173,7 +185,8 @@ exports.schoolTickets = asyncHandler(async (req, res) => {
 
 exports.schoolCreateTicket = asyncHandler(async (req, res) => {
   const subject = String(req.body.subject || '').trim();
-  const moduleName = String(req.body.module || '').trim();
+  const submittedModule = String(req.body.module || '').trim();
+  const moduleName = GESTORWEB_MODULE_LABELS[submittedModule] || submittedModule;
   const description = String(req.body.description || '').trim();
   const category = ['duvida', 'problema', 'solicitacao'].includes(req.body.category) ? req.body.category : 'duvida';
   if (subject.length < 5 || subject.length > 180) throw new AppError('O assunto deve ter de 5 a 180 caracteres.', 400);
@@ -366,7 +379,9 @@ exports.staffPermanentlyDeleteTicket = asyncHandler(async (req, res) => {
     }
   }
   const event = { type: 'ticket.permanently_deleted', ticketId: ticket._id, number: ticket.number, status: ticket.status, assignedTo: ticket.assignedTo, reason: 'admin-permanent-delete' };
+  const storedAttachmentIds = (ticket.attachments || []).filter((attachment) => attachment.storage === 'database').map((attachment) => attachment.path);
   await SchoolSupportTicket.deleteOne({ _id: ticket._id, archivedAt: { $ne: null } });
+  if (storedAttachmentIds.length) await SchoolSupportAttachment.deleteMany({ _id: { $in: storedAttachmentIds }, ticket: ticket._id });
   supportEvents.publishToStaff(event);
   res.json({ success: true, message: 'Chamado e seus anexos locais foram apagados permanentemente.' });
 });
@@ -444,25 +459,51 @@ exports.addAttachment = asyncHandler(async (req, res) => {
   if (!ticket) throw new AppError('Chamado não encontrado.', 404);
   if (req.user) ensureStaffTicketAccess(ticket, req.user);
   if (ticket.attachments.length >= 10) throw new AppError('Limite de 10 anexos por chamado atingido.', 400);
-  fs.mkdirSync(PRIVATE_UPLOAD_DIR, { recursive: true });
-  const extension = path.extname(req.file.originalname).toLowerCase().replace(/[^.a-z0-9]/g, '').slice(0, 10) || '.bin';
-  const filename = `${Date.now()}-${crypto.randomBytes(12).toString('hex')}${extension}`;
-  const filePath = path.join(PRIVATE_UPLOAD_DIR, filename);
-  fs.writeFileSync(filePath, req.file.buffer, { flag: 'wx' });
-  ticket.attachments.push({ name: path.basename(req.file.originalname).slice(0, 180), path: filePath, mimeType: req.file.mimetype, size: req.file.size, storage: 'local' });
-  await ticket.save();
-  supportEvents.publishToStaff({ type: 'ticket.updated', ticketId: ticket._id, number: ticket.number, status: ticket.status, assignedTo: ticket.assignedTo, reason: 'attachment' });
-  publishTicketToSchool(ticket, 'ticket.updated', 'attachment');
+  const attachmentName = path.basename(req.file.originalname).slice(0, 180);
+  const storedAttachment = await SchoolSupportAttachment.create({
+    ticket: ticket._id, name: attachmentName, mimeType: req.file.mimetype,
+    size: req.file.size, data: req.file.buffer,
+  });
+  ticket.attachments.push({ name: attachmentName, path: storedAttachment._id.toString(), mimeType: req.file.mimetype, size: req.file.size, storage: 'database' });
+  const uploadedAt = new Date();
+  if (req.schoolAccount) {
+    ticket.messages.push({ authorType: 'school', authorName: req.schoolAccount.fullName, text: `Anexou o arquivo: ${attachmentName}` });
+    ticket.lastSchoolReplyAt = uploadedAt;
+    if (ticket.status === 'resolvido' || ticket.status === 'aguardando_escola') {
+      ticket.status = 'aberto';
+      ticket.queueEnteredAt = uploadedAt;
+      ticket.assignedTo = null;
+      ticket.resolvedAt = null;
+    }
+  } else {
+    ticket.messages.push({ authorType: 'staff', authorName: req.user?.name || 'Equipe de atendimento', staffUser: req.user?._id || null, text: `Anexou o arquivo: ${attachmentName}` });
+    ticket.lastStaffReplyAt = uploadedAt;
+    if (ticket.status !== 'resolvido') ticket.status = 'aguardando_escola';
+  }
+  try { await ticket.save(); }
+  catch (error) {
+    await SchoolSupportAttachment.deleteOne({ _id: storedAttachment._id, ticket: ticket._id });
+    throw error;
+  }
+  const attachmentReason = req.schoolAccount ? 'school-attachment' : 'staff-attachment';
+  supportEvents.publishToStaff({ type: 'ticket.updated', ticketId: ticket._id, number: ticket.number, status: ticket.status, assignedTo: ticket.assignedTo, reason: attachmentReason });
+  publishTicketToSchool(ticket, 'ticket.updated', attachmentReason);
   res.status(201).json({ success: true, ticket: safeTicket(ticket) });
 });
 
 exports.getAttachment = asyncHandler(async (req, res) => {
   const file = await findAuthorizedAttachment(req);
-  if (!fs.existsSync(file.path)) throw new AppError('Arquivo indisponível.', 404);
   res.setHeader('Content-Type', file.mimeType || 'application/octet-stream');
   res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(file.name || 'anexo')}`);
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.sendFile(file.path);
+  if (file.storage === 'database') {
+    const stored = await SchoolSupportAttachment.findOne({ _id: file.path, ticket: req.params.id }).select('+data');
+    if (!stored?.data) throw new AppError('Arquivo indisponível.', 404);
+    res.setHeader('Content-Length', String(stored.size));
+    return res.send(stored.data);
+  }
+  if (!fs.existsSync(file.path)) throw new AppError('Arquivo indisponível.', 404);
+  return res.sendFile(file.path);
 });
 
 function isWithinSupportHours(now = new Date()) {

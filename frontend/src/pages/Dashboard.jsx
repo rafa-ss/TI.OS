@@ -113,6 +113,7 @@ export default function Dashboard() {
                 const event = JSON.parse(dataLine.slice(5).trim());
                 if (event.type === 'ticket.created') toast('Novo chamado GestorWeb.', { icon: '📨' });
                 if (event.type === 'ticket.updated' && event.reason === 'school-reply') toast('Uma escola respondeu no GestorWeb.', { icon: '💬' });
+                if (event.type === 'ticket.updated' && event.reason === 'school-attachment') toast('Uma escola anexou um arquivo no GestorWeb.', { icon: '📎' });
                 if (event.type === 'enrollment.created') toast('Novo cadastro escolar para revisar.', { icon: '🏫' });
                 if (event.type?.startsWith('ticket.') || event.type?.startsWith('enrollment.')) loadRef.current?.(true);
               } catch { /* Ignore malformed SSE frames. */ }
