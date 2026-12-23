@@ -13,6 +13,7 @@ const SchoolSupportTicket = require('../models/SchoolSupportTicket');
 const SchoolSupportAttachment = require('../models/SchoolSupportAttachment');
 const AppSettings = require('../models/AppSettings');
 const supportEvents = require('../services/schoolSupportEvents.service');
+const { createTicketWithNextNumber } = require('../services/schoolSupportTicketNumber.service');
 const { ensurePrimaryUploadDir } = require('../utils/uploadPaths');
 
 const SUPPORT_WINDOW = 'Segunda a sexta-feira, das 8h às 12h e das 14h às 18h (horário de Brasília).';
@@ -238,9 +239,8 @@ exports.schoolCreateTicket = asyncHandler(async (req, res) => {
     status: { $ne: 'resolvido' },
   }).select('number').lean();
   if (pendingClosure) throw new AppError(`O chamado ${pendingClosure.number} ainda está em andamento e precisa ser encerrado antes de abrir outro chamado.`, 409);
-  const number = `GW-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
-  const ticket = await SchoolSupportTicket.create({
-    number, school: req.schoolAccount.school._id, account: req.schoolAccount._id,
+  const { ticket } = await createTicketWithNextNumber({
+    school: req.schoolAccount.school._id, account: req.schoolAccount._id,
     subject, module: moduleName, category, status: 'aberto', queueEnteredAt: new Date(),
     messages: [{ authorType: 'school', authorName: req.schoolAccount.fullName, text: description }],
   });

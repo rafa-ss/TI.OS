@@ -17,6 +17,10 @@ A senha inicial atualmente configurada como padrão é `Ctec@2026`, compartilhad
 
 A senha inicial comum é apenas uma porta para solicitar cadastro. A conta somente é liberada após aprovação e verificação por código. A equipe deve confirmar o número por uma fonte institucional conhecida antes de enviar o código. Na aba de cadastros, somente administradores podem bloquear/desbloquear acessos ou excluir o cadastro de acesso. A exclusão do cadastro preserva os chamados e históricos da escola; o bloqueio encerra as sessões ativas e o desbloqueio exige novo login.
 
+## Numeração dos chamados
+
+Chamados novos recebem um código sequencial no formato `0001/AAAA`, controlado atomicamente pelo backend por ano e no fuso `America/Sao_Paulo`. Os códigos históricos não são alterados. Quando todos os registros de chamados forem apagados (por exemplo, na limpeza dos dados de teste), o contador próprio do módulo é zerado automaticamente antes da próxima abertura, que inicia novamente em `0001/AAAA`.
+
 ## Horário
 
 O portal aceita chamados e respostas a qualquer hora. O backend informa horário de atendimento de segunda a sexta-feira, 08h–12h e 14h–18h, fuso `America/Sao_Paulo`; fora desse período, a interface avisa que a resposta da equipe ocorrerá no próximo expediente. Feriados/recessos ainda não são configurados pelo calendário.
