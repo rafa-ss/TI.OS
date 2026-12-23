@@ -43,6 +43,18 @@ export function clearPersonalAppearance(user) {
 
 const SettingsContext = createContext(null);
 const SUPER_ADMIN_EMAIL = 'rafasantos.tec@gmail.com';
+const GLOBAL_SETTINGS_CACHE_KEY = 'os_global_settings_cache:v1';
+
+function readCachedGlobalSettings() {
+  try {
+    const cached = JSON.parse(localStorage.getItem(GLOBAL_SETTINGS_CACHE_KEY) || 'null');
+    return cached && typeof cached === 'object' ? cached : null;
+  } catch { return null; }
+}
+
+function cacheGlobalSettings(settings) {
+  try { localStorage.setItem(GLOBAL_SETTINGS_CACHE_KEY, JSON.stringify(settings)); } catch { /* Storage may be unavailable or full. */ }
+}
 
 export function resolveAppAssetUrl(url) {
   if (!url || /^(https?:|data:|blob:)/i.test(url)) return url || '';
@@ -104,10 +116,11 @@ function resolveTheme(theme) {
 }
 
 export function AppSettingsProvider({ children }) {
-  const [settings, setSettingsState] = useState(DEFAULT_APP_SETTINGS);
-  const [globalSettings, setGlobalSettings] = useState(DEFAULT_APP_SETTINGS);
-  const [settingsLoaded, setSettingsLoaded] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [cachedGlobalSettings] = useState(readCachedGlobalSettings);
+  const [settings, setSettingsState] = useState(() => cachedGlobalSettings || DEFAULT_APP_SETTINGS);
+  const [globalSettings, setGlobalSettings] = useState(() => cachedGlobalSettings || DEFAULT_APP_SETTINGS);
+  const [settingsLoaded, setSettingsLoaded] = useState(() => Boolean(cachedGlobalSettings));
+  const [loading, setLoading] = useState(() => !cachedGlobalSettings);
   const { user, loading: authLoading } = useAuth();
   const { setPlatformTheme, theme } = useTheme();
 
@@ -130,7 +143,9 @@ export function AppSettingsProvider({ children }) {
     let live = true;
     api.get('/settings').then(({ data }) => {
       if (!live) return;
-      setGlobalSettings(normalizeSettings({ ...DEFAULT_APP_SETTINGS, ...data.settings }));
+      const freshSettings = normalizeSettings({ ...DEFAULT_APP_SETTINGS, ...data.settings });
+      cacheGlobalSettings(freshSettings);
+      setGlobalSettings(freshSettings);
     }).catch((error) => {
       console.warn('Não foi possível carregar as preferências visuais da aplicação.', error?.message);
       if (live) setGlobalSettings(DEFAULT_APP_SETTINGS);
@@ -142,7 +157,7 @@ export function AppSettingsProvider({ children }) {
   // gets its own local colors/fonts overlay, without changing shared settings.
   useEffect(() => {
     if (!settingsLoaded || authLoading) return;
-    let effective = globalSettings;
+    let effective = normalizeSettings(globalSettings);
     const isSuperAdmin = user?.role === 'superadmin' || user?.email?.toLowerCase() === SUPER_ADMIN_EMAIL;
     if (user && !isSuperAdmin) {
       const personal = readPersonalAppearance(user);
@@ -168,6 +183,21 @@ export function AppSettingsProvider({ children }) {
     if (!localStorage.getItem('os_theme_override')) setPlatformTheme(resolveTheme(globalSettings.theme));
     setLoading(false);
   }, [settingsLoaded, authLoading, user?._id, user?.id, user?.email, user?.role, globalSettings, normalizeSettings, setPlatformTheme]);
+
+  useEffect(() => {
+    const logoUrl = settings.assets?.logo?.url;
+    if (!logoUrl) return;
+    let preload = document.querySelector('link[data-app-logo-preload]');
+    if (!preload) {
+      preload = document.createElement('link');
+      preload.rel = 'preload';
+      preload.as = 'image';
+      preload.fetchPriority = 'high';
+      preload.dataset.appLogoPreload = 'true';
+      document.head.appendChild(preload);
+    }
+    preload.href = logoUrl;
+  }, [settings.assets?.logo?.url]);
 
   useEffect(() => {
     const root = document.documentElement;

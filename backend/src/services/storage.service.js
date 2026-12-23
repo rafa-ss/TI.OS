@@ -20,6 +20,7 @@ async function uploadFile(file, folder = 'misc') {
       .from(env.SUPABASE_BUCKET)
       .upload(objectPath, file.buffer, {
         contentType: file.mimetype,
+        ...(folder === 'app-settings' ? { cacheControl: '31536000' } : {}),
         upsert: false,
       });
     if (error) throw new Error(`Supabase upload error: ${error.message}`);

@@ -77,7 +77,15 @@ app.use(
 // Serve o diretório canônico e também caminhos legados, para não quebrar
 // anexos antigos salvos quando o backend foi iniciado de outro diretório.
 getUploadDirs().forEach((dir) => {
-  app.use('/uploads', express.static(dir));
+  app.use('/uploads', express.static(dir, {
+    setHeaders: (res, filePath) => {
+      // Brand images have unique, content-addressed-by-name URLs; cache only this
+      // public folder, never support or school-uploaded images.
+      if (filePath.split(/[\\/]/).includes('app-settings')) {
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      }
+    },
+  }));
 });
 
 // Health raiz

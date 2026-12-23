@@ -67,7 +67,7 @@ export default function Sidebar({ open, onClose }) {
         shadow-2xl shadow-slate-950/20 lg:shadow-none overflow-y-auto`}>
         <div className="h-[72px] px-5 flex items-center gap-3 border-b border-white/[0.08] shrink-0">
           <div className="w-11 h-11 rounded-xl overflow-hidden bg-white p-1 shadow-lg shadow-blue-950/30 shrink-0">
-            <img src={settings.assets?.logo?.url || '/navb2.png'} alt={settings.branding?.appName || 'CTEC'} className="w-full h-full object-contain" />
+            <img src={settings.assets?.logo?.url || '/navb2.png'} alt={settings.branding?.appName || 'CTEC'} fetchPriority="high" decoding="async" onError={(event) => { if (!event.currentTarget.dataset.fallback) { event.currentTarget.dataset.fallback = 'true'; event.currentTarget.src = '/navb2.png'; } }} className="w-full h-full object-contain" />
           </div>
           <div className="min-w-0 flex-1">
             <p className="text-[15px] font-bold tracking-wide leading-5 truncate">{settings.branding?.appName || 'CTEC · T.I.'}</p>
