@@ -27,7 +27,7 @@ const STATUS_STYLE = {
   resolvido: 'bg-emerald-100 text-emerald-800',
 };
 const CATEGORY_LABEL = { duvida: 'Dúvida', problema: 'Relatar problema', solicitacao: 'Solicitação' };
-const FINAL_RESPONSE_TEMPLATE = 'Olá! A equipe realizou os procedimentos para solucionar o problema relatado. Se o problema foi resolvido e você não tiver mais dúvidas, encerraremos este chamado. Caso surja outro problema posteriormente, pedimos que abra um novo chamado para que possamos acompanhá-lo adequadamente. Se ainda precisar de ajuda com este caso, responda por aqui antes do encerramento. Obrigado!';
+const FINAL_RESPONSE_TEMPLATE = 'Realizamos os procedimentos necessários para solucionar o problema relatado. Se o problema foi resolvido, clique em “Encerrar chamado” no portal para finalizar este atendimento. Se o problema persistir ou você ainda precisar de ajuda com este caso, responda a esta mensagem antes de encerrar. Caso surja uma nova necessidade depois do encerramento, abra um novo chamado para que possamos acompanhá-la.';
 const stamp = (date) => date ? new Date(date).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—';
 const dateOnly = (date) => date ? new Date(date).toLocaleDateString('pt-BR') : '—';
 const errorMessage = (err, fallback) => err.response?.data?.message || fallback;
