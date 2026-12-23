@@ -18,7 +18,7 @@ const COLUMNS = [
 ];
 const STATUS_LABELS = {
   aberto: 'Em aberto', em_atendimento: 'Em andamento',
-  aguardando_escola: 'Aguardando resposta da escola', resolvido: 'Resolvido',
+  aguardando_escola: 'Aguardando resposta da escola', resolvido: 'Chamado encerrado',
 };
 const STATUS_STYLE = {
   aberto: 'bg-amber-100 text-amber-800',
@@ -306,7 +306,7 @@ export default function StaffSupport() {
       ...report.bySchool.map((item) => [item.school || '', item.inep || '', item.count]),
       [], ['Indicador', 'Quantidade'], ['Total', report.total],
       ['Em aberto', report.byStatus.aberto], ['Em andamento', report.byStatus.em_atendimento],
-      ['Aguardando resposta da escola', report.byStatus.aguardando_escola], ['Resolvidos', report.byStatus.resolvido],
+      ['Aguardando resposta da escola', report.byStatus.aguardando_escola], ['Chamados encerrados', report.byStatus.resolvido],
       ['Tempo médio para resolução (horas)', report.averageResolutionHours],
     ];
     const csv = rows.map((row) => row.map((value) => `"${String(value ?? '').replaceAll('"', '""')}"`).join(';')).join('\r\n');
@@ -330,7 +330,7 @@ export default function StaffSupport() {
   const pendingCount = enrollments.filter((item) => item.status === 'pending_review').length;
 
   if (ticketId) return <TicketDetailPage
-    ticket={selected} busy={busy} readOnly={isAdmin} reply={reply} setReply={setReply} staffAttachment={staffAttachment} setStaffAttachment={setStaffAttachment}
+    ticket={selected} busy={busy} readOnly={isAdmin} reply={reply} setReply={setReply} requestsSchoolClosure={requestsSchoolClosure} setRequestsSchoolClosure={setRequestsSchoolClosure} staffAttachment={staffAttachment} setStaffAttachment={setStaffAttachment}
     onClose={() => { setReply(''); setRequestsSchoolClosure(false); setStaffAttachment(null); navigate('/atendimento-gestorweb'); }}
     onStatus={(status) => selected && changeStatus(selected, status)}
     onStart={() => selected && changeStatus(selected, 'em_atendimento')}
@@ -351,7 +351,7 @@ export default function StaffSupport() {
 
     <nav className="flex flex-wrap gap-2" aria-label="Seções de atendimento">
       <TabButton active={tab === 'tickets'} onClick={() => setTab('tickets')} icon={Inbox} label="Fila de chamados" count={tickets.filter((ticket) => ticket.status !== 'resolvido').length}/>
-      <TabButton active={tab === 'resolved'} onClick={() => setTab('resolved')} icon={CheckCircle2} label="Resolvidos" count={grouped.resolvido.length}/>
+      <TabButton active={tab === 'resolved'} onClick={() => setTab('resolved')} icon={CheckCircle2} label="Chamados encerrados" count={grouped.resolvido.length}/>
       <TabButton active={tab === 'enrollments'} onClick={() => setTab('enrollments')} icon={UserCheck} label="Cadastros pendentes" count={pendingCount}/>
       <TabButton active={tab === 'archive'} onClick={() => setTab('archive')} icon={Archive} label="Excluídos" count={archivedTickets.length}/>
     </nav>
@@ -376,10 +376,10 @@ export default function StaffSupport() {
 
     {tab === 'resolved' && <section className="space-y-4">
       <header className="flex flex-wrap items-end justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-        <div><h2 className="text-lg font-bold text-slate-900 dark:text-white">Chamados resolvidos</h2><p className="mt-1 text-xs text-slate-500">Os chamados concluídos ficam separados da fila ativa.</p></div>
+        <div><h2 className="text-lg font-bold text-slate-900 dark:text-white">Chamados encerrados</h2><p className="mt-1 text-xs text-slate-500">Os chamados concluídos ficam separados da fila ativa.</p></div>
         <label className="w-full sm:w-72"><span className="sr-only">Buscar chamados resolvidos</span><input className="input" placeholder="Buscar nos chamados resolvidos..." value={search} onChange={(event) => setSearch(event.target.value)}/></label>
       </header>
-      {grouped.resolvido.length ? <div className="grid items-start gap-3 md:grid-cols-2 xl:grid-cols-3">{grouped.resolvido.map((ticket) => <TicketCard key={ticket._id} ticket={ticket} readOnly={isAdmin} columnKey="resolved" next={false} onOpen={() => { setSelected(ticket); navigate(`/atendimento-gestorweb/chamados/${ticket._id}`); }} onStart={() => {}} onArchive={() => archiveTicket(ticket)} busy={busy}/>)}</div> : <div className="rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"><Empty title="Nenhum chamado resolvido" text={search ? 'Não encontramos chamados resolvidos com essa busca.' : 'Chamados encerrados aparecerão aqui.'}/></div>}
+      {grouped.resolvido.length ? <div className="grid items-start gap-3 md:grid-cols-2 xl:grid-cols-3">{grouped.resolvido.map((ticket) => <TicketCard key={ticket._id} ticket={ticket} readOnly={isAdmin} columnKey="resolved" next={false} onOpen={() => { setSelected(ticket); navigate(`/atendimento-gestorweb/chamados/${ticket._id}`); }} onStart={() => {}} onArchive={() => archiveTicket(ticket)} busy={busy}/>)}</div> : <div className="rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"><Empty title="Nenhum chamado encerrado" text={search ? 'Não encontramos chamados encerrados com essa busca.' : 'Chamados encerrados aparecerão aqui.'}/></div>}
     </section>}
 
     {tab === 'enrollments' && <div className="space-y-3">{enrollments.filter((item) => item.status !== 'rejected').length ? enrollments.filter((item) => item.status !== 'rejected').map((item) => {
@@ -393,7 +393,7 @@ export default function StaffSupport() {
     {tab === 'reports' && <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-bold">Relatório de atendimento</h2><p className="mt-1 text-xs text-slate-500">Chamados recebidos por período, situação e escola.</p></div><button disabled={!report} onClick={exportReport} className="btn-secondary"><FileText size={15}/> Exportar CSV</button></div>
       <div className="flex flex-wrap items-end gap-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/60"><label className="text-xs font-semibold">De<input type="date" className="input mt-1" value={reportFrom} onChange={(e) => setReportFrom(e.target.value)}/></label><label className="text-xs font-semibold">Até<input type="date" className="input mt-1" value={reportTo} onChange={(e) => setReportTo(e.target.value)}/></label><button disabled={busy} onClick={loadReport} className="btn-primary"><CalendarDays size={15}/>{busy ? 'Gerando...' : 'Atualizar relatório'}</button></div>
-      {report ? <><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5"><Metric label="Total recebido" value={report.total}/><Metric label="Em aberto" value={report.byStatus.aberto}/><Metric label="Em andamento" value={report.byStatus.em_atendimento + report.byStatus.aguardando_escola}/><Metric label="Resolvido" value={report.byStatus.resolvido}/><Metric label="Média até resolução" value={`${report.averageResolutionHours} h`}/></div><div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800"><div className="border-b border-slate-200 p-4 dark:border-slate-800"><h3 className="text-sm font-bold">Chamados por escola</h3><p className="mt-1 text-xs text-slate-500">Até 20 escolas com mais solicitações no período.</p></div>{report.bySchool.length ? <div className="overflow-x-auto"><table className="table-modern"><thead><tr><th>Escola</th><th>INEP</th><th>Chamados</th></tr></thead><tbody>{report.bySchool.map((item) => <tr key={item.inep || item.school}><td>{item.school || 'Escola não identificada'}</td><td>{item.inep || '—'}</td><td>{item.count}</td></tr>)}</tbody></table></div> : <p className="p-5 text-sm text-slate-500">Nenhum chamado no período escolhido.</p>}</div></> : <div className="py-10 text-center text-sm text-slate-500">{busy ? 'Carregando relatório...' : 'Selecione o período e gere o relatório.'}</div>}
+      {report ? <><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5"><Metric label="Total recebido" value={report.total}/><Metric label="Em aberto" value={report.byStatus.aberto}/><Metric label="Em andamento" value={report.byStatus.em_atendimento + report.byStatus.aguardando_escola}/><Metric label="Chamado encerrado" value={report.byStatus.resolvido}/><Metric label="Média até resolução" value={`${report.averageResolutionHours} h`}/></div><div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800"><div className="border-b border-slate-200 p-4 dark:border-slate-800"><h3 className="text-sm font-bold">Chamados por escola</h3><p className="mt-1 text-xs text-slate-500">Até 20 escolas com mais solicitações no período.</p></div>{report.bySchool.length ? <div className="overflow-x-auto"><table className="table-modern"><thead><tr><th>Escola</th><th>INEP</th><th>Chamados</th></tr></thead><tbody>{report.bySchool.map((item) => <tr key={item.inep || item.school}><td>{item.school || 'Escola não identificada'}</td><td>{item.inep || '—'}</td><td>{item.count}</td></tr>)}</tbody></table></div> : <p className="p-5 text-sm text-slate-500">Nenhum chamado no período escolhido.</p>}</div></> : <div className="py-10 text-center text-sm text-slate-500">{busy ? 'Carregando relatório...' : 'Selecione o período e gere o relatório.'}</div>}
     </section>}
 
     {activation && <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/50 p-4" role="dialog" aria-modal="true" aria-labelledby="activation-send-title"><section className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl dark:bg-slate-900"><div className="mb-4 grid h-11 w-11 place-items-center rounded-xl bg-emerald-100 text-emerald-700"><MessageCircle size={20}/></div><h2 id="activation-send-title" className="text-lg font-bold">Cadastro conferido — código pronto</h2><p className="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-300">A mensagem será aberta no WhatsApp já preenchida. Confira o destinatário e toque em <b>Enviar</b> no WhatsApp; o sistema não consegue confirmar se a mensagem foi enviada.</p><div className="my-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs dark:border-slate-700 dark:bg-slate-800"><p><b>Escola:</b> {activation.account.school?.name} · INEP {activation.account.inep}</p><p className="mt-1"><b>Responsável:</b> {activation.account.fullName}</p><p className="mt-1"><b>WhatsApp:</b> {activation.phone}</p><p className="mt-2 text-amber-800 dark:text-amber-300">O código expira em {activation.expiresInMinutes} minutos e só pode ser usado uma vez.</p></div><div className="flex flex-wrap gap-2"><a href={activation.whatsappUrl} target="_blank" rel="noopener noreferrer" onClick={() => toast('Confira o número e envie a mensagem pelo WhatsApp.', { icon: '💬' })} className="btn-primary flex-1 justify-center"><MessageCircle size={16}/> Abrir WhatsApp e enviar</a><button onClick={copyActivationMessage} className="btn-secondary"><Copy size={15}/> Copiar mensagem</button></div><p className="mt-3 text-[11px] leading-5 text-slate-500">Se o WhatsApp não abrir, copie a mensagem e cole na conversa do número confirmado. O código não é mostrado nesta tela.</p><button onClick={() => setActivation(null)} className="mt-4 w-full rounded-lg border border-slate-200 py-2.5 text-sm font-semibold dark:border-slate-700">Fechar</button></section></div>}
@@ -410,7 +410,7 @@ function TicketCard({ ticket, readOnly, columnKey, next, onOpen, onStart, onArch
   </article>;
 }
 
-function TicketDetailPage({ ticket, busy, readOnly, reply, setReply, staffAttachment, setStaffAttachment, onClose, onStatus, onStart, onCloseTicket, onReply, onArchive }) {
+function TicketDetailPage({ ticket, busy, readOnly, reply, setReply, requestsSchoolClosure, setRequestsSchoolClosure, staffAttachment, setStaffAttachment, onClose, onStatus, onStart, onCloseTicket, onReply, onArchive }) {
   if (!ticket) return <div className="mx-auto grid min-h-[55vh] max-w-3xl place-items-center rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm dark:border-slate-800 dark:bg-slate-900"><div><div className="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-2 border-blue-700 border-t-transparent"/><p className="text-sm font-semibold">Carregando o atendimento...</p></div></div>;
   const linkedAttachmentIds = new Set((ticket.messages || []).map((message) => message.attachmentId?.toString()).filter(Boolean));
   const looseAttachments = (ticket.attachments || []).filter((file) => !linkedAttachmentIds.has(file._id?.toString()));
