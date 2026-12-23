@@ -15,7 +15,6 @@ import { useAuth } from '../context/AuthContext';
 const COLUMNS = [
   { key: 'aberto', title: 'Em aberto', hint: 'Aguardando atendimento', icon: Inbox, color: 'amber' },
   { key: 'em_andamento', title: 'Em andamento', hint: 'Atendimento iniciado', icon: Clock3, color: 'blue' },
-  { key: 'resolvido', title: 'Resolvido', hint: 'Chamados concluídos', icon: CheckCircle2, color: 'emerald' },
 ];
 const STATUS_LABELS = {
   aberto: 'Em aberto', em_atendimento: 'Em andamento',
@@ -44,7 +43,7 @@ export default function StaffSupport() {
   const isAdmin = ['admin', 'superadmin'].includes(user?.role);
   const ticketIdRef = useRef(ticketId);
   ticketIdRef.current = ticketId;
-  const [tab, setTab] = useState(() => ['tickets', 'enrollments'].includes(searchParams.get('tab')) ? searchParams.get('tab') : 'tickets');
+  const [tab, setTab] = useState(() => ['tickets', 'resolved', 'enrollments'].includes(searchParams.get('tab')) ? searchParams.get('tab') : 'tickets');
   const [enrollments, setEnrollments] = useState([]);
   const [tickets, setTickets] = useState([]);
   const [archivedTickets, setArchivedTickets] = useState([]);
@@ -342,7 +341,8 @@ export default function StaffSupport() {
     </header>
 
     <nav className="flex flex-wrap gap-2" aria-label="Seções de atendimento">
-      <TabButton active={tab === 'tickets'} onClick={() => setTab('tickets')} icon={Inbox} label="Fila de chamados" count={tickets.length}/>
+      <TabButton active={tab === 'tickets'} onClick={() => setTab('tickets')} icon={Inbox} label="Fila de chamados" count={tickets.filter((ticket) => ticket.status !== 'resolvido').length}/>
+      <TabButton active={tab === 'resolved'} onClick={() => setTab('resolved')} icon={CheckCircle2} label="Resolvidos" count={grouped.resolvido.length}/>
       <TabButton active={tab === 'enrollments'} onClick={() => setTab('enrollments')} icon={UserCheck} label="Cadastros pendentes" count={pendingCount}/>
       <TabButton active={tab === 'archive'} onClick={() => setTab('archive')} icon={Archive} label="Excluídos" count={archivedTickets.length}/>
     </nav>
@@ -352,7 +352,7 @@ export default function StaffSupport() {
         <div className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-xl bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300"><ArrowDownWideNarrow size={20}/></span><div><b className="text-sm">Atendimento por ordem de chegada</b><p className="mt-0.5 text-xs text-slate-500">O chamado aberto mais antigo fica destacado como próximo.</p></div></div>
         <label className="w-full sm:w-72"><span className="sr-only">Buscar chamados</span><input className="input" placeholder="Buscar por assunto, escola ou INEP..." value={search} onChange={(event) => setSearch(event.target.value)}/></label>
       </div>
-      <div className="grid items-start gap-4 md:grid-cols-3">
+      <div className="grid items-start gap-4 md:grid-cols-2">
         {COLUMNS.map((column) => {
           const Icon = column.icon; const items = grouped[column.key] || [];
           return <section key={column.key} className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-slate-50/80 dark:border-slate-800 dark:bg-slate-900/70">
@@ -364,6 +364,14 @@ export default function StaffSupport() {
         })}
       </div>
     </>}
+
+    {tab === 'resolved' && <section className="space-y-4">
+      <header className="flex flex-wrap items-end justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div><h2 className="text-lg font-bold text-slate-900 dark:text-white">Chamados resolvidos</h2><p className="mt-1 text-xs text-slate-500">Os chamados concluídos ficam separados da fila ativa.</p></div>
+        <label className="w-full sm:w-72"><span className="sr-only">Buscar chamados resolvidos</span><input className="input" placeholder="Buscar nos chamados resolvidos..." value={search} onChange={(event) => setSearch(event.target.value)}/></label>
+      </header>
+      {grouped.resolvido.length ? <div className="grid items-start gap-3 md:grid-cols-2 xl:grid-cols-3">{grouped.resolvido.map((ticket) => <TicketCard key={ticket._id} ticket={ticket} readOnly={isAdmin} columnKey="resolved" next={false} onOpen={() => { setSelected(ticket); navigate(`/atendimento-gestorweb/chamados/${ticket._id}`); }} onStart={() => {}} onArchive={() => archiveTicket(ticket)} busy={busy}/>)}</div> : <div className="rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"><Empty title="Nenhum chamado resolvido" text={search ? 'Não encontramos chamados resolvidos com essa busca.' : 'Chamados encerrados aparecerão aqui.'}/></div>}
+    </section>}
 
     {tab === 'enrollments' && <div className="space-y-3">{enrollments.filter((item) => item.status !== 'rejected').length ? enrollments.filter((item) => item.status !== 'rejected').map((item) => {
       const statusLabel = item.status === 'pending_review' ? 'Aguardando análise' : item.status === 'pending_activation' ? 'Aguardando ativação' : item.status === 'active' ? 'Acesso ativo' : 'Acesso bloqueado';
