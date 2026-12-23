@@ -5,6 +5,7 @@ import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import Avatar from '../components/Avatar';
 import AvatarCropper from '../components/AvatarCropper';
+import PasswordInput from '../components/PasswordInput';
 import { ROLE_LABEL } from '../utils/format';
 
 export default function Profile() {
@@ -216,7 +217,7 @@ export default function Profile() {
             <label className="label">Senha atual</label>
             <div className="relative">
               <Lock size={15} className="absolute left-3 top-2.5 text-slate-400"/>
-              <input type="password" className="input pl-9"
+              <PasswordInput className="input pl-9"
                 value={currentPassword} onChange={e => setCurrentPassword(e.target.value)}/>
             </div>
           </div>
@@ -224,7 +225,7 @@ export default function Profile() {
             <label className="label">Nova senha (mín. 6 caracteres)</label>
             <div className="relative">
               <Lock size={15} className="absolute left-3 top-2.5 text-slate-400"/>
-              <input type="password" className="input pl-9"
+              <PasswordInput className="input pl-9"
                 value={newPassword} onChange={e => setNewPassword(e.target.value)}/>
             </div>
           </div>
@@ -232,7 +233,7 @@ export default function Profile() {
             <label className="label">Confirmar nova senha</label>
             <div className="relative">
               <Lock size={15} className="absolute left-3 top-2.5 text-slate-400"/>
-              <input type="password" className="input pl-9"
+              <PasswordInput className="input pl-9"
                 value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)}/>
             </div>
           </div>

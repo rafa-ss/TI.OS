@@ -5,6 +5,7 @@ import api from '../services/api';
 import { TableSkeleton } from '../components/Loading';
 import Pagination from '../components/Pagination';
 import Modal from '../components/Modal';
+import PasswordInput from '../components/PasswordInput';
 import { ROLE_LABEL } from '../utils/format';
 import { useAuth } from '../context/AuthContext';
 
@@ -152,7 +153,7 @@ function UserForm({ open, onClose, user, onSaved }) {
     <form onSubmit={submit} className="grid md:grid-cols-2 gap-3">
       <div><label className="label">Nome *</label><input required className="input" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })}/></div>
       <div><label className="label">E-mail *</label><input type="email" required disabled={rootAccount} className="input disabled:opacity-60" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })}/></div>
-      <div><label className="label">{user ? 'Nova senha (opcional)' : 'Senha *'}</label><input type="password" required={!user} minLength={6} className="input" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })}/></div>
+      <div><label className="label">{user ? 'Nova senha (opcional)' : 'Senha *'}</label><PasswordInput required={!user} minLength={6} className="input" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })}/></div>
       <div><label className="label">Perfil *</label>{rootAccount ? <input disabled className="input" value="Super Admin"/> : <select className="input" value={form.role} onChange={e => setForm({ ...form, role: e.target.value })}>{ROLES.map(role => <option key={role} value={role}>{ROLE_LABEL[role]}</option>)}</select>}{rootAccount && <p className="mt-1 text-[11px] text-blue-700">Perfil exclusivo desta conta.</p>}</div>
       <div><label className="label">Telefone</label><input className="input" value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })}/></div>
       <div className="mt-7 flex items-center gap-2"><input id="active" type="checkbox" disabled={rootAccount} checked={form.active} onChange={e => setForm({ ...form, active: e.target.checked })}/><label htmlFor="active" className="text-sm">Ativo</label></div>
