@@ -1,36 +1,45 @@
 const staffClients = new Set();
+const schoolClients = new Set();
 
 function send(client, event) {
   const res = client.res;
   if (res.destroyed || res.writableEnded) {
-    staffClients.delete(client);
+    client.clients.delete(client);
     return;
   }
   try {
     res.write(`data: ${JSON.stringify(event)}\n\n`);
     if (typeof res.flush === 'function') res.flush();
   } catch {
-    staffClients.delete(client);
+    client.clients.delete(client);
   }
 }
 
-function addStaffClient(res, user) {
-  const client = { res, userId: user._id.toString(), role: user.role };
-  staffClients.add(client);
-  res.write(`data: ${JSON.stringify({ type: 'connected', at: new Date().toISOString() })}\n\n`);
+function addClient(clients, res, identity = {}) {
+  const client = { res, clients, ...identity };
+  clients.add(client);
+  send(client, { type: 'connected', at: new Date().toISOString() });
   const heartbeat = setInterval(() => {
     if (res.destroyed || res.writableEnded) {
       clearInterval(heartbeat);
-      staffClients.delete(client);
+      clients.delete(client);
       return;
     }
     res.write(': heartbeat\n\n');
     if (typeof res.flush === 'function') res.flush();
-  }, 25000);
+  }, 20000);
   res.on('close', () => {
     clearInterval(heartbeat);
-    staffClients.delete(client);
+    clients.delete(client);
   });
+}
+
+function addStaffClient(res, user) {
+  addClient(staffClients, res, { userId: user._id.toString(), role: user.role });
+}
+
+function addSchoolClient(res, schoolId) {
+  addClient(schoolClients, res, { schoolId: String(schoolId) });
 }
 
 function publishToStaff(event) {
@@ -42,4 +51,12 @@ function publishToStaff(event) {
   }
 }
 
-module.exports = { addStaffClient, publishToStaff };
+function publishToSchool(schoolId, event) {
+  if (!schoolId) return;
+  const targetSchoolId = String(schoolId?._id || schoolId);
+  for (const client of schoolClients) {
+    if (client.schoolId === targetSchoolId) send(client, event);
+  }
+}
+
+module.exports = { addStaffClient, addSchoolClient, publishToStaff, publishToSchool };

@@ -114,6 +114,7 @@ export default function StaffSupport() {
                 const event = JSON.parse(dataLine.slice(5).trim());
                 if (event.type === 'ticket.created') toast('Novo chamado entrou na fila.', { icon: '📨' });
                 if (event.type === 'ticket.updated' && event.reason === 'school-reply') toast('Uma escola respondeu a um chamado.', { icon: '💬' });
+                if (event.type === 'enrollment.created') toast('Novo cadastro escolar aguardando análise.', { icon: '🏫' });
                 if (event.type === 'ticket.removed' && event.ticketId === ticketIdRef.current) {
                   toast('Este chamado foi assumido por outro profissional.');
                   navigate('/atendimento-gestorweb', { replace: true });
@@ -122,7 +123,7 @@ export default function StaffSupport() {
                   toast(event.type === 'ticket.archived' ? 'Este chamado foi movido para excluídos.' : 'Este chamado foi apagado permanentemente.');
                   navigate('/atendimento-gestorweb', { replace: true });
                 }
-                if (event.type?.startsWith('ticket.')) loadRef.current?.().catch(() => {});
+                if (event.type?.startsWith('ticket.') || event.type?.startsWith('enrollment.')) loadRef.current?.().catch(() => {});
               } catch { /* Ignore malformed event frames and keep the stream alive. */ }
             }
           }

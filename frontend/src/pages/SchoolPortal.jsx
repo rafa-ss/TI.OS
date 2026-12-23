@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft, CheckCircle2, ChevronRight, Clock3, FileText, HelpCircle,
   LogIn, LogOut, MessageCircle, Paperclip, Plus, Search, Send, ShieldCheck, UploadCloud,
@@ -25,6 +25,8 @@ export default function SchoolPortal() {
   const [account, setAccount] = useState(() => { try { return JSON.parse(localStorage.getItem('school_portal_account') || 'null'); } catch { return null; } });
   const [tickets, setTickets] = useState([]);
   const [selected, setSelected] = useState(null);
+  const selectedTicketRef = useRef(selected);
+  selectedTicketRef.current = selected;
   const [hours, setHours] = useState({ withinHours: false, message: 'Segunda a sexta-feira, das 8h às 12h e das 14h às 18h.' });
   const [branding, setBranding] = useState({ logoUrl: '', appName: 'Atendimento GestorWeb' });
   const [busy, setBusy] = useState(false);
@@ -51,6 +53,68 @@ export default function SchoolPortal() {
       setAccount(data.account); localStorage.setItem('school_portal_account', JSON.stringify(data.account)); setScreen('home'); await loadTickets();
     }).catch(() => { setAccount(null); localStorage.removeItem('school_portal_account'); });
   }, []);
+
+  useEffect(() => {
+    const portalAccountId = account?.id || account?._id;
+    if (!portalAccountId || !localStorage.getItem('school_portal_token')) return undefined;
+    let active = true;
+    let controller;
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    async function refreshPortalTicket(event) {
+      try {
+        const { data } = await api.get('/school-support/portal/tickets');
+        const items = data.items || [];
+        setTickets(items);
+        const selectedNow = selectedTicketRef.current;
+        if (selectedNow) {
+          const latest = items.find((item) => item._id === selectedNow._id) || null;
+          setSelected(latest);
+          if (!latest && selectedNow._id === event.ticketId) setScreen((current) => current === 'detail' ? 'home' : current);
+        }
+      } catch { /* A temporary refresh failure is retried on the next event/reconnect. */ }
+    }
+    async function connect() {
+      while (active) {
+        controller = new AbortController();
+        try {
+          const token = localStorage.getItem('school_portal_token');
+          if (!token) return;
+          const apiRoot = String(api.defaults.baseURL || '').replace(/\/$/, '');
+          const response = await fetch(`${apiRoot}/school-support/portal/events`, {
+            headers: { Authorization: `Bearer ${token}`, Accept: 'text/event-stream' },
+            signal: controller.signal,
+          });
+          if (!response.ok || !response.body) throw new Error(`SSE ${response.status}`);
+          const reader = response.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = '';
+          while (active && !controller.signal.aborted) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const messages = buffer.split('\n\n');
+            buffer = messages.pop() || '';
+            for (const message of messages) {
+              const dataLine = message.split('\n').find((line) => line.startsWith('data:'));
+              if (!dataLine) continue;
+              try {
+                const event = JSON.parse(dataLine.slice(5).trim());
+                if (!event.type?.startsWith('ticket.')) continue;
+                if (event.type === 'ticket.updated' && event.reason === 'staff-reply') toast('A equipe respondeu ao seu chamado.', { icon: '💬' });
+                if (event.type === 'ticket.archived') toast('Um chamado foi arquivado pela equipe.', { icon: '📁' });
+                void refreshPortalTicket(event);
+              } catch { /* Ignore malformed event frames. */ }
+            }
+          }
+        } catch {
+          if (active && !controller.signal.aborted) await wait(2000);
+        }
+        if (active) await wait(400);
+      }
+    }
+    connect();
+    return () => { active = false; controller?.abort(); };
+  }, [account?.id, account?._id]);
 
   async function signIn(event) {
     event.preventDefault(); setBusy(true);

@@ -15,6 +15,7 @@ router.post('/enroll', enrollmentLimit, ctrl.enroll);
 router.post('/activate', authLimit, ctrl.activate);
 router.post('/login', authLimit, ctrl.login);
 router.use('/portal', authenticateSchoolPortal);
+router.get('/portal/events', ctrl.schoolPortalEvents);
 router.get('/portal/me', ctrl.me);
 router.get('/portal/tickets', ctrl.schoolTickets);
 router.post('/portal/tickets', ctrl.schoolCreateTicket);

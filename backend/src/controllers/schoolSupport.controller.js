@@ -65,6 +65,34 @@ function ensureStaffTicketAccess(ticket, user) {
   if (assignedId !== user._id.toString()) throw new AppError('Este chamado está sendo atendido por outro técnico.', 404);
 }
 
+function publishTicketToSchool(ticket, type = 'ticket.updated', reason = '') {
+  const schoolId = ticket.school?._id?.toString() || ticket.school?.toString();
+  if (!schoolId) return;
+  supportEvents.publishToSchool(schoolId, {
+    type, ticketId: ticket._id.toString(), number: ticket.number,
+    status: ticket.status, reason, updatedAt: new Date().toISOString(),
+  });
+}
+
+function publishEnrollmentChange(account, type = 'enrollment.updated') {
+  const school = account.school && typeof account.school === 'object' ? account.school : null;
+  supportEvents.publishToStaff({
+    type, accountId: account._id.toString(), status: account.status,
+    school: school ? { name: school.name, inep: school.inep } : undefined,
+    updatedAt: new Date().toISOString(),
+  });
+}
+
+function setEventStreamHeaders(res) {
+  res.status(200);
+  res.set({
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  });
+  if (typeof res.flushHeaders === 'function') res.flushHeaders();
+}
 
 exports.enroll = asyncHandler(async (req, res) => {
   const inep = String(req.body.inep || '').trim();
@@ -90,7 +118,7 @@ exports.enroll = asyncHandler(async (req, res) => {
   }
   try {
     const account = await SchoolPortalAccount.create({ school: school._id, inep, fullName, phone, position, status: 'pending_review' });
-    supportEvents.publishToStaff({ type: 'enrollment.created', accountId: account._id.toString(), createdAt: account.createdAt });
+    supportEvents.publishToStaff({ type: 'enrollment.created', accountId: account._id.toString(), status: account.status, school: { name: school.name, inep: school.inep }, createdAt: account.createdAt });
     res.status(201).json({ success: true, message: 'Cadastro enviado para conferência. A equipe entrará em contato pelo WhatsApp informado.', account: publicAccount({ ...account.toObject(), school }) });
   } catch (error) {
     if (error.code === 11000) throw new AppError('Já existe uma solicitação de acesso para este INEP.', 409);
@@ -217,6 +245,7 @@ exports.staffApproveEnrollment = asyncHandler(async (req, res) => {
   account.reviewedBy = req.user._id;
   account.reviewedAt = new Date();
   await account.save();
+  publishEnrollmentChange(account);
   res.json({ success: true, code, expiresInMinutes: 30, phone: account.phone, account: publicAccount(account), message: 'Envie o código ao WhatsApp conferido. Ele expira em 30 minutos e pode ser usado uma única vez.' });
 });
 
@@ -229,6 +258,7 @@ exports.staffRejectEnrollment = asyncHandler(async (req, res) => {
   account.reviewedBy = req.user._id;
   account.reviewedAt = new Date();
   await account.save();
+  publishEnrollmentChange(account);
   res.json({ success: true, message: 'Cadastro recusado.' });
 });
 
@@ -244,6 +274,7 @@ exports.staffBlockEnrollment = asyncHandler(async (req, res) => {
   account.reviewedBy = req.user._id;
   account.reviewedAt = new Date();
   await account.save();
+  publishEnrollmentChange(account);
   res.json({ success: true, message: 'Acesso escolar bloqueado. As sessões atuais foram encerradas.', account: publicAccount(account) });
 });
 
@@ -256,6 +287,7 @@ exports.staffUnblockEnrollment = asyncHandler(async (req, res) => {
   account.reviewedBy = req.user._id;
   account.reviewedAt = new Date();
   await account.save();
+  publishEnrollmentChange(account);
   res.json({ success: true, message: 'Acesso desbloqueado. O responsável precisará entrar novamente.', account: publicAccount(account) });
 });
 
@@ -263,6 +295,7 @@ exports.staffDeleteEnrollment = asyncHandler(async (req, res) => {
   const account = await SchoolPortalAccount.findById(req.params.id);
   if (!account) throw new AppError('Cadastro não encontrado.', 404);
   await SchoolPortalAccount.deleteOne({ _id: account._id });
+  publishEnrollmentChange(account, 'enrollment.deleted');
   res.json({ success: true, message: 'Cadastro de acesso removido. O histórico dos chamados da escola foi preservado.' });
 });
 
@@ -294,6 +327,7 @@ exports.staffArchiveTicket = asyncHandler(async (req, res) => {
   ticket.archivedBy = req.user._id;
   await ticket.save();
   supportEvents.publishToStaff({ type: 'ticket.archived', ticketId: ticket._id, number: ticket.number, status: ticket.status, assignedTo: ticket.assignedTo, reason: 'staff-archive' });
+  publishTicketToSchool(ticket, 'ticket.archived', 'staff-archive');
   res.json({ success: true, message: 'Chamado movido para excluídos.', ticket: safeTicket(ticket) });
 });
 
@@ -315,6 +349,7 @@ exports.staffRestoreTicket = asyncHandler(async (req, res) => {
   await ticket.save();
   await ticket.populate('assignedTo', 'name');
   supportEvents.publishToStaff({ type: 'ticket.restored', ticketId: ticket._id, number: ticket.number, status: ticket.status, assignedTo: ticket.assignedTo, reason: 'admin-restore' });
+  publishTicketToSchool(ticket, 'ticket.restored', 'admin-restore');
   res.json({ success: true, message: 'Chamado restaurado.', ticket: safeTicket(ticket) });
 });
 
@@ -349,6 +384,7 @@ exports.staffAddMessage = asyncHandler(async (req, res) => {
   if (ticket.status !== 'resolvido') ticket.status = 'aguardando_escola';
   await ticket.save();
   supportEvents.publishToStaff({ type: 'ticket.updated', ticketId: ticket._id, number: ticket.number, status: ticket.status, assignedTo: ticket.assignedTo, reason: 'staff-reply' });
+  publishTicketToSchool(ticket, 'ticket.updated', 'staff-reply');
   res.json({ success: true, ticket: safeTicket(ticket) });
 });
 
@@ -384,6 +420,7 @@ exports.staffUpdateStatus = asyncHandler(async (req, res) => {
   }
 
   supportEvents.publishToStaff({ type: 'ticket.updated', ticketId: ticket._id, number: ticket.number, status: ticket.status, assignedTo: ticket.assignedTo, reason: 'status' });
+  publishTicketToSchool(ticket, 'ticket.updated', 'status');
   res.json({ success: true, ticket: safeTicket(ticket) });
 });
 
@@ -415,6 +452,7 @@ exports.addAttachment = asyncHandler(async (req, res) => {
   ticket.attachments.push({ name: path.basename(req.file.originalname).slice(0, 180), path: filePath, mimeType: req.file.mimetype, size: req.file.size, storage: 'local' });
   await ticket.save();
   supportEvents.publishToStaff({ type: 'ticket.updated', ticketId: ticket._id, number: ticket.number, status: ticket.status, assignedTo: ticket.assignedTo, reason: 'attachment' });
+  publishTicketToSchool(ticket, 'ticket.updated', 'attachment');
   res.status(201).json({ success: true, ticket: safeTicket(ticket) });
 });
 
@@ -444,15 +482,14 @@ exports.branding = asyncHandler(async (_req, res) => {
   res.json({ success: true, branding: { appName: settings?.branding?.appName || 'Atendimento GestorWeb', logoUrl } });
 });
 exports.staffEvents = (req, res) => {
-  res.status(200);
-  res.set({
-    'Content-Type': 'text/event-stream; charset=utf-8',
-    'Cache-Control': 'no-cache, no-transform',
-    Connection: 'keep-alive',
-    'X-Accel-Buffering': 'no',
-  });
-  if (typeof res.flushHeaders === 'function') res.flushHeaders();
+  setEventStreamHeaders(res);
   supportEvents.addStaffClient(res, req.user);
+};
+
+exports.schoolPortalEvents = (req, res) => {
+  setEventStreamHeaders(res);
+  const schoolId = req.schoolAccount.school?._id || req.schoolAccount.school;
+  supportEvents.addSchoolClient(res, schoolId);
 };
 
 exports.staffReport = asyncHandler(async (req, res) => {
